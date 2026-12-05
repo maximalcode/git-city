@@ -58,6 +58,10 @@ No check can verify prose, which is exactly why it is written down here.
   a release is a version tag on top (see [RELEASING.md](RELEASING.md)).
 - Name branches `<type>/<issue-number>-<slug>`, e.g. `feat/12-farm-mode`,
   `fix/31-diff-scroll`.
+- Dependabot opens weekly update pull requests against `develop`: one grouped
+  PR per ecosystem (npm, GitHub Actions) for minor and patch updates, and one PR
+  per major version. Electron majors are left out on purpose; upgrading Electron
+  across a major is planned work with its own issue.
 - Put `Closes #12` in the pull request body so the issue closes on merge.
 
 ## Project conventions

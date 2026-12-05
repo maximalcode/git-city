@@ -33,6 +33,12 @@ The publish job then collects every artifact into one **GitHub Release** at
 `https://github.com/maximalcode/git-city/releases` with auto-generated notes. The build jobs
 never create the Release themselves, so the platforms cannot race each other for it.
 
+The same workflow also runs on every pull request, without publishing. There the build jobs skip
+the typecheck, lint and unit tests that `ci` and `ci-windows` already ran, and still build,
+package and smoke-test every installer. The Apple Silicon job still runs the unit suite with the
+real Rehearse tool plus the Electron acceptance run, which also covers the unit suite on macOS. A
+tag build or a dry run always runs every check, so a release never depends on an earlier run.
+
 You get five files:
 
 | File                             | For                                         |

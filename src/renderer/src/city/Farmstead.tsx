@@ -125,11 +125,7 @@ function Steads({ model }: { model: FarmModel }): React.JSX.Element | null {
     if (!rotors || reduceMotion || pumps.length === 0) return
     const t = state.clock.elapsedTime
     pumps.forEach((s, i) => {
-      dummy.position.set(
-        s.rect.x + s.rect.w - 4.5,
-        WIND_PUMP_HUB_Y,
-        s.rect.y + s.rect.h - 4.5
-      )
+      dummy.position.set(s.rect.x + s.rect.w - 4.5, WIND_PUMP_HUB_Y, s.rect.y + s.rect.h - 4.5)
       // each pump finds its own wind: same direction, slightly different speed
       dummy.rotation.set(t * (0.9 + ((i * 7) % 5) * 0.22), i * 1.1, 0)
       dummy.scale.setScalar(1)

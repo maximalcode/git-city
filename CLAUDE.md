@@ -206,5 +206,4 @@ too. It switches off this repo's commit hook, which is the last check before
 content the gate has not seen becomes a commit. If the hook is failing for a
 reason that is not your change, say so — do not route around it.
 
-
 <!-- END maxi-quality agent-guard -->

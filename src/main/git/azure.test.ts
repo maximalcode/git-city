@@ -269,7 +269,9 @@ describe('Azure DevOps provider CLI calls', () => {
       }
       if (args[0] === 'repos' && args[1] === 'pr' && args[2] === 'policy') {
         return ok(
-          JSON.stringify([{ configuration: { type: { displayName: 'Build' } }, status: 'approved' }])
+          JSON.stringify([
+            { configuration: { type: { displayName: 'Build' } }, status: 'approved' }
+          ])
         )
       }
       if (args[0] === 'devops' && args.includes('pullRequestStatuses')) {
@@ -337,7 +339,9 @@ describe('Azure DevOps provider CLI calls', () => {
       }
       if (args[0] === 'repos' && args[1] === 'pr' && args[2] === 'policy') {
         return ok(
-          JSON.stringify([{ configuration: { type: { displayName: 'Build' } }, status: 'approved' }])
+          JSON.stringify([
+            { configuration: { type: { displayName: 'Build' } }, status: 'approved' }
+          ])
         )
       }
       if (args[0] === 'devops' && args.includes('pullRequestStatuses')) {
@@ -424,7 +428,9 @@ describe('Azure DevOps provider CLI calls', () => {
       }
       if (args[2] === 'policy') {
         return ok(
-          JSON.stringify([{ configuration: { type: { displayName: 'Build' } }, status: 'approved' }])
+          JSON.stringify([
+            { configuration: { type: { displayName: 'Build' } }, status: 'approved' }
+          ])
         )
       }
       if (
@@ -761,9 +767,7 @@ describe('Azure DevOps provider CLI calls', () => {
       (args) => args[0] === 'devops' && args.includes('pullRequestIterationChanges')
     )
     expect(changeCalls).toHaveLength(2)
-    expect(changeCalls[1]).toEqual(
-      expect.arrayContaining(['$skip=2', '$top=2000', '$compareTo=0'])
-    )
+    expect(changeCalls[1]).toEqual(expect.arrayContaining(['$skip=2', '$top=2000', '$compareTo=0']))
   })
 
   it('reports unavailable changed files instead of a false empty success', async () => {

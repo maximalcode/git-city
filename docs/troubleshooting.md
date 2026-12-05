@@ -128,6 +128,9 @@ Settings (`,`) has the knobs that matter: turn off effects, reduce motion, and
 lower the detail budget. Git City renders a real 3D scene, so it uses the GPU
 like a game does.
 
+A minimised window draws nothing, so it costs no GPU time while it is out of
+sight; traffic carries on from where it was when you bring it back.
+
 ## Where is my data?
 
 Nowhere but your machine. Git City has no telemetry and no accounts. Its only

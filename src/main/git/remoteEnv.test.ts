@@ -155,10 +155,23 @@ describe('remoteEnv against the real simple-git', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     try {
       const { port } = server.address() as AddressInfo
-      const path = repoWithACommit('git-city-remote-env-prompt-')
-      const git = simpleGit({ baseDir: path, allowEnvironment: SIMPLE_GIT_ALLOW_ENVIRONMENT }).env(
-        remoteEnv({ PATH: process.env.PATH, HOME: path })
-      )
+      const repo = makeTempRepo('git-city-remote-env-prompt-')
+      dirs.push(repo.path)
+      const path = repo.path
+      // The terminal prompt is git's *last* resort: a credential helper or an
+      // askpass program is asked first. Git for Windows ships one in its system
+      // config, and on a headless runner it waits for input that never comes,
+      // so the test hung there for the full timeout. An empty value resets
+      // both for this repository, leaving the prompt as the only way to ask.
+      repo.git('config', 'credential.helper', '')
+      repo.git('config', 'core.askPass', '')
+      const git = simpleGit({
+        baseDir: path,
+        allowEnvironment: SIMPLE_GIT_ALLOW_ENVIRONMENT,
+        // if git waits for input after all, fail here instead of leaving a
+        // child process behind that keeps the temp directory locked
+        timeout: { block: 20_000 }
+      }).env(remoteEnv({ PATH: process.env.PATH, HOME: path }))
       await expect(git.listRemote([`http://127.0.0.1:${port}/repo.git`])).rejects.toThrow(
         /terminal prompts disabled/
       )

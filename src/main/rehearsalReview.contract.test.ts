@@ -25,6 +25,25 @@ vi.mock('./git/exec', () => ({
     stderr: ''
   }))
 }))
+// Object reads now share one cat-file batch per request (#252). Translating
+// them back to the per-object commands keeps every assertion below about
+// which objects are read, and how often, meaningful against the mocks above.
+vi.mock('./git/catFileBatch', async () => {
+  const exec = await import('./git/exec')
+  return {
+    openObjectReader: (root: string) => ({
+      info: async (objectId: string) => ({
+        type: 'blob',
+        size: Number(
+          (await exec.runGit(root, ['--no-replace-objects', 'cat-file', '-s', objectId])).trim()
+        )
+      }),
+      blob: (objectId: string, maxBytes: number) =>
+        exec.runGitBuffer(root, ['--no-replace-objects', 'cat-file', 'blob', objectId], maxBytes),
+      close: () => {}
+    })
+  }
+})
 
 const before = 'a'.repeat(40)
 const after = 'b'.repeat(40)

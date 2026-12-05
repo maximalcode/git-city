@@ -43,7 +43,7 @@ export function searchPath(): string {
  *   (the GUI has no terminal to answer a prompt anyway)
  * - GIT_EDITOR=true        → merge/rebase/cherry-pick --continue never open an editor
  */
-const GIT_ENV = {
+export const GIT_ENV = {
   ...process.env,
   GIT_TERMINAL_PROMPT: '0',
   GIT_EDITOR: 'true',

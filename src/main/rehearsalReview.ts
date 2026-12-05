@@ -19,7 +19,8 @@ import type {
 } from '../shared/types'
 import { rehearsalComparisonKey } from '../shared/rehearsalComparison'
 import { parseUnifiedDiff } from './git/diff'
-import { runGit, runGitBuffer, runGitBufferBounded, runGitResult } from './git/exec'
+import { openObjectReader, type ObjectReader } from './git/catFileBatch'
+import { runGit, runGitBufferBounded, runGitResult } from './git/exec'
 import { rehearsalShow } from './rehearsal'
 import { resolveRehearsalEndpoints } from './rehearsalComparison'
 import { withRehearsal } from './rehearsalConflicts'
@@ -269,24 +270,24 @@ function linesOf(text: string): number {
   return lines.at(-1) === '' ? lines.length - 1 : lines.length
 }
 
+/** The message `git cat-file -s` gave for an absent object, kept for the per-object reads it replaced. */
+const OBJECT_INFO_MISSING = 'fatal: git cat-file: could not get object info'
+
 async function blobText(
-  root: string,
+  reader: ObjectReader,
   objectId: string | null,
   mode: string | null
 ): Promise<BlobText> {
   if (!objectId || !mode) return { kind: 'missing' }
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(objectId)) return { kind: 'missing' }
   if (mode === '160000') return { kind: 'pointer', text: objectId, lines: 1 }
-  const size = Number(
-    (await runGit(root, ['--no-replace-objects', 'cat-file', '-s', objectId])).trim()
-  )
+  // An absent retained object fails the whole read, as `cat-file -s` did.
+  const info = await reader.info(objectId)
+  if (!info) throw new Error(OBJECT_INFO_MISSING)
+  const size = info.size
   if (!Number.isSafeInteger(size) || size < 0) return { kind: 'missing' }
   if (size > REHEARSAL_REVIEW_BLOB_LIMIT) return { kind: 'too-large' }
-  const bytes = await runGitBuffer(
-    root,
-    ['--no-replace-objects', 'cat-file', 'blob', objectId],
-    REHEARSAL_REVIEW_BLOB_LIMIT
-  )
+  const bytes = await reader.blob(objectId, REHEARSAL_REVIEW_BLOB_LIMIT)
   if (!bytes) return { kind: 'missing' }
   if (bytes.includes(0)) return { kind: 'binary' }
   const text = bytes.toString('utf8')
@@ -447,6 +448,7 @@ async function retainedBlobDiff(root: string, before: string, after: string): Pr
 
 async function analyzeEntry(
   root: string,
+  reader: ObjectReader,
   scopeId: string,
   raw: RawEntry,
   renameDetectionLimited = false,
@@ -459,8 +461,8 @@ async function analyzeEntry(
 }> {
   const old = side(raw.oldMode, raw.oldId)
   const newer = side(raw.newMode, raw.newId)
-  const oldText = await blobText(root, old.objectId, old.mode)
-  const newText = await blobText(root, newer.objectId, newer.mode)
+  const oldText = await blobText(reader, old.objectId, old.mode)
+  const newText = await blobText(reader, newer.objectId, newer.mode)
   const binary = oldText.kind === 'binary' || newText.kind === 'binary'
   const type = entryType(raw.oldMode, raw.newMode, binary)
   const oldAvailable = availability(oldText, old.present)
@@ -856,19 +858,26 @@ export async function rehearsalReviewFiles(
       : selectedScope.entries
     const offset = decodeCursor(cursor, reviewRevision, scopeId, needle)
     const page = all.slice(offset, offset + REHEARSAL_REVIEW_PAGE_SIZE)
-    const entries = await mapBounded(
-      page,
-      async (raw) =>
-        (
-          await analyzeEntry(
-            data.root,
-            selectedScope.scope.scopeId,
-            raw,
-            selectedScope.scope.renameDetectionLimited
-          )
-        ).entry,
-      BLOB_READ_CONCURRENCY
-    )
+    const reader = openObjectReader(data.root)
+    let entries: RehearsalReviewEntry[]
+    try {
+      entries = await mapBounded(
+        page,
+        async (raw) =>
+          (
+            await analyzeEntry(
+              data.root,
+              reader,
+              selectedScope.scope.scopeId,
+              raw,
+              selectedScope.scope.renameDetectionLimited
+            )
+          ).entry,
+        BLOB_READ_CONCURRENCY
+      )
+    } finally {
+      reader.close()
+    }
     const nextCursor =
       offset + entries.length < all.length
         ? encodeCursor(reviewRevision, scopeId, needle, offset + entries.length)
@@ -907,13 +916,21 @@ export async function rehearsalReviewFile(
       (candidate) => entryIdFor(selectedScope.scope.scopeId, candidate) === entryId
     )
     if (!raw) throw new Error('Review file is unavailable. Refresh the file list.')
-    const { entry, before, after, diff } = await analyzeEntry(
-      data.root,
-      selectedScope.scope.scopeId,
-      raw,
-      selectedScope.scope.renameDetectionLimited,
-      view === 'changes'
-    )
+    const reader = openObjectReader(data.root)
+    let analyzed: Awaited<ReturnType<typeof analyzeEntry>>
+    try {
+      analyzed = await analyzeEntry(
+        data.root,
+        reader,
+        selectedScope.scope.scopeId,
+        raw,
+        selectedScope.scope.renameDetectionLimited,
+        view === 'changes'
+      )
+    } finally {
+      reader.close()
+    }
+    const { entry, before, after, diff } = analyzed
     let availability: RehearsalReviewAvailability
     let text: string | null = null
     let hunks: DiffHunk[] = []

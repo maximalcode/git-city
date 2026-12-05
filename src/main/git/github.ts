@@ -17,6 +17,7 @@ import type { CliWording, RepoProbeWording } from './cliFailure'
 import { cliRunner } from './cliRunner'
 import type { CliRunner } from './cliRunner'
 import type { HostProvider } from './host'
+import { badPrNumber, prNumberRefusal } from './result'
 
 /**
  * GitHub integration via the `gh` CLI — zero extra auth setup: gh already holds
@@ -191,6 +192,8 @@ export function createGithubProvider(run: CliRunner): HostProvider {
 
   /** The files a PR changes, for lighting them up in the scene. */
   async function pullRequestFiles(repoPath: string, number: number): Promise<PrFilesResult> {
+    const bad = badPrNumber(number)
+    if (bad) return { ok: false, reason: bad }
     const res = await run(repoPath, ['pr', 'view', String(number), '--json', 'files'])
     // Returning [] here made the review banner assert "#42 — 0 files": a
     // confident claim that the PR changes nothing (#24).
@@ -199,6 +202,8 @@ export function createGithubProvider(run: CliRunner): HostProvider {
   }
 
   async function checkoutPr(repoPath: string, number: number): Promise<OpResult> {
+    const refused = prNumberRefusal(number)
+    if (refused) return refused
     const res = await run(repoPath, ['pr', 'checkout', String(number)])
     return res.code === 0
       ? { ok: true }

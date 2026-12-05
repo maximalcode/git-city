@@ -99,6 +99,23 @@ export function assertNotOptionLike(name: string): void {
   if (bad) throw new FriendlyError(bad.message)
 }
 
+/**
+ * Guard for a renderer-supplied pull/merge request number before it is put on
+ * a `gh` / `glab` command line as a positional, where anything that is not a
+ * plain positive integer could be read as an option or another selector
+ * (#232). Returns a user-facing reason, or null when fine.
+ */
+export function badPrNumber(number: unknown): string | null {
+  if (typeof number === 'number' && Number.isSafeInteger(number) && number > 0) return null
+  return `"${String(number)}" is not a pull request number.`
+}
+
+/** badPrNumber as the uniform failed OpResult, for the ops that return one. */
+export function prNumberRefusal(number: unknown): OpResult | null {
+  const reason = badPrNumber(number)
+  return reason === null ? null : { ok: false, code: 'unknown', message: reason, friendly: true }
+}
+
 /** Build a failed OpResult from a finished git process. */
 export function failFrom(res: GitResult, friendly?: string): OpResult {
   const output = `${res.stderr}\n${res.stdout}`.trim()

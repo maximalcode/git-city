@@ -2,7 +2,7 @@ import { app, ipcMain, shell } from 'electron'
 import { resolveRehearsalTool } from './rehearsalBundle'
 import { getRehearsalMode } from './rehearsalModeIpc'
 import type { WebContents } from 'electron'
-import { basename, resolve, sep } from 'path'
+import { basename } from 'path'
 import type {
   CommitSearchScope,
   HunkMode,
@@ -40,6 +40,7 @@ import { listSubmodules, updateSubmodules } from './git/submodules'
 import { addWorktree, listWorktrees, removeWorktree } from './git/worktrees'
 import { checkForUpdate } from './updates'
 import { readConflictFile, resolveConflictFile, resolveWholeFile } from './git/conflicts'
+import { containedRepoPath } from './git/repoPath'
 import { mergeAbort, mergeBranch, mergeContinue } from './git/merge'
 import { inspectRecoveryBeforeWrite } from './rehearsalRecovery'
 import { withRepositoryWrite } from './repositoryQueue'
@@ -234,12 +235,11 @@ export function registerOpsIpc(): void {
   readOnly('reflog', (repo, limit?: number) => getReflog(repo, limit ?? 100))
   readOnly('tags', (repo) => listTags(repo))
   readOnly('rebase-todo', (repo, count: number) => getRebaseTodo(repo, count))
-  ipcMain.handle('git-city:open-in-editor', (_e, repoPath: string, path: string) => {
-    const root = resolve(repoPath)
-    const abs = resolve(root, path)
-    // never escape the repo — a bare prefix check would admit sibling dirs
-    // like C:\repo-evil for C:\repo, so require the separator (or the root itself)
-    if (abs !== root && !abs.startsWith(root + sep)) return
+  ipcMain.handle('git-city:open-in-editor', async (_e, repoPath: string, path: string) => {
+    // never escape the repo, symlinks included — the same check the conflict
+    // reads and writes use (#232)
+    const abs = await containedRepoPath(repoPath, path)
+    if (abs === null) return
     void shell.openPath(abs)
   })
 

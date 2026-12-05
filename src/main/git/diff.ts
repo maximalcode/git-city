@@ -1,7 +1,7 @@
 import { join } from 'path'
 import type { DiffFile, DiffHunk } from '../../shared/types'
 import { runGitResult } from './exec'
-import { FriendlyError } from './result'
+import { FriendlyError, assertNotOptionLike } from './result'
 
 /**
  * Parse unified-diff text into hunks of typed lines. Pure + total (never
@@ -63,6 +63,7 @@ export async function getFileDiff(
   let title = ''
 
   if (opts.rev) {
+    assertNotOptionLike(opts.rev)
     const r = await runGitResult(repoPath, ['show', '--format=', '-M', opts.rev, '--', path])
     if (r.code !== 0) {
       throw new FriendlyError(

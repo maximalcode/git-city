@@ -1,7 +1,10 @@
 import type { OpResult } from '../../shared/types'
 import { gitOp } from './gitOp'
+import { optionLikeName } from './result'
 
 export async function mergeBranch(repoPath: string, branch: string): Promise<OpResult> {
+  const bad = optionLikeName(branch)
+  if (bad) return bad
   return gitOp(repoPath, ['merge', '--no-edit', branch], { conflicts: true })
 }
 

@@ -100,6 +100,9 @@ export async function switchBranch(repoPath: string, name: string): Promise<OpRe
   ])
   if (isRemote.code === 0) {
     const short = name.slice(name.indexOf('/') + 1)
+    // 'origin/-x' passes the check above but would create a branch named '-x'
+    const badShort = optionLikeName(short)
+    if (badShort) return badShort
     const create = await runGitResult(repoPath, ['switch', '-c', short, '--track', name])
     if (create.code === 0) return ok()
     // a local branch of that name already exists → just switch to it

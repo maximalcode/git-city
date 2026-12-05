@@ -1,6 +1,7 @@
 import type { OpResult, WorktreeInfo } from '../../shared/types'
 import { runGitResult } from './exec'
 import { gitOp } from './gitOp'
+import { optionLikeName } from './result'
 
 /**
  * Parse `git worktree list --porcelain`: blank-line-separated blocks, each
@@ -55,7 +56,10 @@ export async function listWorktrees(repoPath: string): Promise<WorktreeInfo[]> {
 
 /** Create a worktree at `path` for `ref` (a branch or commit). */
 export async function addWorktree(repoPath: string, path: string, ref: string): Promise<OpResult> {
-  return gitOp(repoPath, ['worktree', 'add', path, ref])
+  const bad = optionLikeName(ref)
+  if (bad) return bad
+  // `--` so a folder really named '-x' is a path, not an option (#225)
+  return gitOp(repoPath, ['worktree', 'add', '--', path, ref])
 }
 
 /** Remove a worktree (force only when the user confirmed a dirty/locked one). */
@@ -66,6 +70,6 @@ export async function removeWorktree(
 ): Promise<OpResult> {
   const args = ['worktree', 'remove']
   if (force) args.push('--force')
-  args.push(path)
+  args.push('--', path)
   return gitOp(repoPath, args)
 }

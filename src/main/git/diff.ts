@@ -1,7 +1,7 @@
-import { join } from 'path'
 import type { DiffFile, DiffHunk } from '../../shared/types'
 import { runGitResult } from './exec'
 import { FriendlyError, assertNotOptionLike } from './result'
+import { assertInsideRepo } from './repoPath'
 
 /**
  * Parse unified-diff text into hunks of typed lines. Pure + total (never
@@ -93,7 +93,9 @@ export async function getFileDiff(
           '--no-index',
           '--',
           nullDevice(),
-          join(repoPath, path)
+          // git reads a symlink here as its target text, so only the folders
+          // leading to it have to stay inside the repository (#232)
+          await assertInsideRepo(repoPath, path, { followLink: false })
         ])
         // --no-index exits 1 when files differ; that's expected, use its output
         raw = untracked.stdout

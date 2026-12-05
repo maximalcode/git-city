@@ -18,6 +18,7 @@ import type { CliWording, RepoProbeWording } from './cliFailure'
 import { cliRunner } from './cliRunner'
 import type { CliRunner } from './cliRunner'
 import type { HostProvider } from './host'
+import { badPrNumber, prNumberRefusal } from './result'
 
 /**
  * GitLab integration via the `glab` CLI — the same bargain we strike with `gh`:
@@ -258,6 +259,8 @@ export function createGitlabProvider(run: CliRunner): HostProvider {
   }
 
   async function pullRequestFiles(repoPath: string, number: number): Promise<PrFilesResult> {
+    const bad = badPrNumber(number)
+    if (bad) return { ok: false, reason: bad }
     const res = await run(repoPath, ['api', `projects/:fullpath/merge_requests/${number}/changes`])
     // Returning [] here made the review banner assert "0 files" — a confident
     // claim that the MR changes nothing (#24).
@@ -266,6 +269,8 @@ export function createGitlabProvider(run: CliRunner): HostProvider {
   }
 
   async function checkoutPr(repoPath: string, number: number): Promise<OpResult> {
+    const refused = prNumberRefusal(number)
+    if (refused) return refused
     const res = await run(repoPath, ['mr', 'checkout', String(number)])
     return res.code === 0
       ? { ok: true }

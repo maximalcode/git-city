@@ -1,14 +1,14 @@
 import { parseConflictSegments } from '../../shared/conflictSegments'
 export { parseConflictSegments } from '../../shared/conflictSegments'
 import { readFile, writeFile } from 'fs/promises'
-import { join } from 'path'
 import type { ConflictFile, OpResult } from '../../shared/types'
 import { runGitResult } from './exec'
 import { failFrom } from './result'
 import { gitOp } from './gitOp'
+import { assertInsideRepo, repoPathOrRefusal } from './repoPath'
 
 export async function readConflictFile(repoPath: string, path: string): Promise<ConflictFile> {
-  const buf = await readFile(join(repoPath, path))
+  const buf = await readFile(await assertInsideRepo(repoPath, path))
   const probe = buf.subarray(0, 8000)
   if (probe.includes(0)) {
     return { path, binary: true, segments: [] }
@@ -22,7 +22,9 @@ export async function resolveConflictFile(
   path: string,
   resolvedText: string
 ): Promise<OpResult> {
-  await writeFile(join(repoPath, path), resolvedText, 'utf8')
+  const target = await repoPathOrRefusal(repoPath, path)
+  if ('refusal' in target) return target.refusal
+  await writeFile(target.abs, resolvedText, 'utf8')
   return gitOp(repoPath, ['add', '--', path])
 }
 

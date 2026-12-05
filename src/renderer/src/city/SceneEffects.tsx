@@ -11,8 +11,10 @@ export default function SceneEffects({
   useAO: boolean
   size: number
 }): React.JSX.Element {
+  // No normal pass: N8AO rebuilds normals from depth and never reads the
+  // composer's, so enabling it only paid for a second scene render (#227).
   return (
-    <EffectComposer key={`fx-${useAO ? 'ao' : 'noao'}`} enableNormalPass={useAO}>
+    <EffectComposer key={`fx-${useAO ? 'ao' : 'noao'}`}>
       {useAO ? <N8AO aoRadius={size * 0.06} intensity={2.4} distanceFalloff={1} halfRes /> : <></>}
       <Bloom
         luminanceThreshold={theme.bloom.threshold}

@@ -354,16 +354,18 @@ function Row({
   )
 }
 
-/** Per-hunk staging for one file. Refetches whenever the working status changes
- *  (i.e. after any hunk op completes via runOp → refreshStatus). */
+/** Per-hunk staging for one file. Refetches whenever the working status or the
+ *  working-tree revision changes (i.e. after any op completes via runOp). */
 function HunkList({ path, staged }: { path: string; staged: boolean }): React.JSX.Element {
   const repoPath = useStore((s) => s.repoPath)
-  // the working tree's fingerprint is the refetch trigger: any hunk op lands
-  // through runOp → refreshStatus, which changes it
+  // Two refetch triggers. The fingerprint alone missed a hunk op that changes
+  // no status letter (one more hunk of an `MM` file), which left headers git no
+  // longer has on screen; the revision moves after every op regardless (#205).
   const fingerprint = useStore((s) => statusFingerprint(s.workingStatus))
+  const revision = useStore((s) => s.worktreeRevision)
 
   const { data, error } = useRepoQuery(
-    repoPath ? ([repoPath, path, staged, fingerprint] as const) : null,
+    repoPath ? ([repoPath, path, staged, fingerprint, revision] as const) : null,
     (api, [repo, file, isStaged]) => api.fileHunks(repo, file, isStaged)
   )
 

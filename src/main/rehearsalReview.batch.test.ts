@@ -1,5 +1,6 @@
 import { rm } from 'fs/promises'
-import { writeFileSync } from 'fs'
+import { mkdtempSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, expect, it, vi } from 'vitest'
 import { makeTempRepo } from './git/fixtures'
@@ -39,6 +40,12 @@ function perObjectReader(root: string): ObjectReader {
 
 const sandbox = makeTempRepo('git-city-review-batch-')
 const origin = makeTempRepo('git-city-review-batch-origin-')
+const identity = {
+  id: 'batch-equivalence',
+  repository: origin.path,
+  repository_id: 'batch-repo',
+  origin_worktree: origin.path
+}
 afterAll(async () => {
   await rm(sandbox.path, { recursive: true, force: true })
   await rm(origin.path, { recursive: true, force: true })
@@ -84,12 +91,6 @@ it('serves byte-identical review output through the batch reader and per-object 
   sandbox.git('commit', '-m', 'after')
   const after = sandbox.git('rev-parse', 'HEAD').trim()
 
-  const identity = {
-    id: 'batch-equivalence',
-    repository: origin.path,
-    repository_id: 'batch-repo',
-    origin_worktree: origin.path
-  }
   const report: RehearsalReport = {
     schema: 1,
     ...identity,
@@ -162,4 +163,52 @@ it('serves byte-identical review output through the batch reader and per-object 
     batched.contents.find((file) => file.entry.newPath === 'crlf.txt' && file.view === 'after')
       ?.text
   ).toBe('a\r\nB\r\n')
+})
+
+// Runs on the fixture and mocked report the test above left in place.
+it('fails the page when the blob process fails, instead of marking files missing', async () => {
+  const actual = await vi.importActual<typeof import('./git/catFileBatch')>('./git/catFileBatch')
+  const outside = mkdtempSync(join(tmpdir(), 'git-city-review-not-a-repo-'))
+  // Sizes come from the sandbox; every blob read goes to a git that exits at once.
+  vi.mocked(openObjectReader).mockImplementation((root) => {
+    const sizes = actual.openObjectReader(root)
+    const broken = actual.openObjectReader(outside)
+    return {
+      info: (objectId) => sizes.info(objectId),
+      blob: (objectId, maxBytes) => broken.blob(objectId, maxBytes),
+      close: () => {
+        sizes.close()
+        broken.close()
+      }
+    }
+  })
+  const unhandled: unknown[] = []
+  const record = (reason: unknown): void => void unhandled.push(reason)
+  process.on('unhandledRejection', record)
+  try {
+    const summary = await rehearsalReviewSummary('/tool', identity)
+    await expect(
+      rehearsalReviewFiles('/tool', identity, summary.reviewRevision, 'tracked-worktree')
+    ).rejects.toThrow()
+    const entry = summary.changeMap['tracked-worktree'].find(
+      (candidate) => candidate.newPath === 'modified.txt'
+    )!
+    await expect(
+      rehearsalReviewFile(
+        '/tool',
+        identity,
+        summary.reviewRevision,
+        'tracked-worktree',
+        entry.entryId,
+        'after'
+      )
+    ).rejects.toThrow()
+    // Let any waiter rejected after its caller gave up surface.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(unhandled).toEqual([])
+  } finally {
+    process.off('unhandledRejection', record)
+    vi.mocked(openObjectReader).mockReset()
+    await rm(outside, { recursive: true, force: true })
+  }
 })

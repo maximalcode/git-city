@@ -1,5 +1,6 @@
 import { rm } from 'fs/promises'
-import { writeFileSync } from 'fs'
+import { mkdtempSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { CatFileBatchParser, openObjectReader } from './catFileBatch'
@@ -105,16 +106,38 @@ describe('openObjectReader', () => {
     const reader = openObjectReader(repo.path)
     reader.close()
     await expect(reader.info(oid)).rejects.toThrow('closed')
-    await expect(reader.blob(oid, 10)).resolves.toBeNull()
+    await expect(reader.blob(oid, 10)).rejects.toThrow('closed')
   })
 
-  it('fails info reads, and reports no blob, when git cannot start there', async () => {
+  it('fails reads, never reporting a missing blob, when git cannot start there', async () => {
     const reader = openObjectReader(join(repo.path, 'no-such-directory'))
     try {
       await expect(reader.info(oid)).rejects.toThrow()
-      await expect(reader.blob(oid, 10)).resolves.toBeNull()
+      await expect(reader.blob(oid, 10)).rejects.toThrow()
     } finally {
       reader.close()
+    }
+  })
+
+  it('fails every queued read once git exits outside a repository', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'git-city-not-a-repo-'))
+    const reader = openObjectReader(outside)
+    try {
+      const reads = await Promise.allSettled([
+        reader.info(oid),
+        reader.blob(oid, 10),
+        reader.blob(oid, 10),
+        reader.info(oid)
+      ])
+      expect(reads.map((read) => read.status)).toEqual([
+        'rejected',
+        'rejected',
+        'rejected',
+        'rejected'
+      ])
+    } finally {
+      reader.close()
+      await rm(outside, { recursive: true, force: true })
     }
   })
 })

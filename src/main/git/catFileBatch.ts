@@ -132,11 +132,17 @@ class BatchProcess {
 }
 
 export interface ObjectReader {
-  /** Type and size of an object, like `git cat-file -s`; null when it does not exist. */
+  /**
+   * Type and size of an object, like `git cat-file -s`; null when git answers
+   * that it does not exist. Rejects when git cannot answer at all.
+   */
   info(objectId: string): Promise<{ type: string; size: number } | null>
   /**
-   * The blob an object peels to, like `git cat-file blob`; null when there is
-   * none or it is larger than `maxBytes`.
+   * The blob an object peels to, like `git cat-file blob`. Null only for an
+   * answer from git: the object does not peel to a blob, or that blob is
+   * larger than `maxBytes` (checked first, so it is never buffered). Rejects
+   * when git cannot answer at all: the process failed to start, died, or
+   * wrote output that does not frame, or the reader is closed.
    */
   blob(objectId: string, maxBytes: number): Promise<Buffer | null>
   close(): void
@@ -149,23 +155,26 @@ export function openObjectReader(cwd: string): ObjectReader {
   // A read still in flight when its caller gave up must not start a process
   // that nothing will close.
   let closed = false
-  const gone = (): Error => new Error('The object reader is closed.')
+  const checked = (name: string): Promise<BatchRecord> => {
+    if (closed) return Promise.reject(new Error('The object reader is closed.'))
+    check ??= new BatchProcess(cwd, false)
+    return check.request(name)
+  }
   return {
     async info(objectId) {
-      if (closed) throw gone()
-      check ??= new BatchProcess(cwd, false)
-      const record = await check.request(objectId)
+      const record = await checked(objectId)
       return record.kind === 'object' ? { type: record.type, size: record.size } : null
     },
     async blob(objectId, maxBytes) {
-      if (closed) return null
+      const name = `${objectId}^{blob}`
+      // Size the peeled blob before asking for its bytes: --batch would
+      // stream an oversized object whole.
+      const sized = await checked(name)
+      if (sized.kind !== 'object' || sized.type !== 'blob' || sized.size > maxBytes) return null
+      if (closed) throw new Error('The object reader is closed.')
       contents ??= new BatchProcess(cwd, true)
-      let record: BatchRecord
-      try {
-        record = await contents.request(`${objectId}^{blob}`)
-      } catch {
-        return null
-      }
+      const record = await contents.request(name)
+      // Objects are immutable, so this repeats the answer above.
       if (record.kind !== 'object' || record.type !== 'blob' || record.size > maxBytes) return null
       // Copy out of the shared stream buffer so a retained blob does not pin it.
       return Buffer.from(record.content!)

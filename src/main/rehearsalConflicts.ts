@@ -7,14 +7,26 @@ import type { RehearsalConflict, RehearsalIdentity } from '../shared/types'
 import { parseConflictSegments } from './git/conflicts'
 import { runGit, runGitBuffer } from './git/exec'
 import { withRepoLock } from './git/queue'
+import { withRepositoryWrite } from './repositoryQueue'
 import { rehearsalContinue, rehearsalShow } from './rehearsal'
 
-/** One queue for reads, edits and Continue, distinct from the original worktree. */
+/** One queue for reads, edits and Continue, distinct from the original worktree.
+ * It is always the inner lock: take it inside a repository write or preview,
+ * never the other way round (lock order, repositoryQueue.ts). */
 export function withRehearsal<T>(
   identity: RehearsalIdentity,
   action: () => Promise<T>
 ): Promise<T> {
   return withRepoLock(`rehearsal:${identity?.repository_id}:${identity?.id}`, action)
+}
+
+/** A repository write that also owns one rehearsal, in the documented order. */
+export function withRehearsalWrite<T>(
+  repo: string,
+  identity: RehearsalIdentity,
+  action: () => Promise<T>
+): Promise<T> {
+  return withRepositoryWrite(repo, () => withRehearsal(identity, action))
 }
 
 async function sandboxFile(

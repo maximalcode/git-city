@@ -8,6 +8,21 @@ export async function commonRepository(repo: string): Promise<string> {
   )
 }
 
+/*
+ * Lock order (#206). Every path that holds more than one of these takes them
+ * outermost first, and never reaches back for an outer one while it holds an
+ * inner one:
+ *
+ *   1. repository: withRepositoryWrite, or an admitted withRepositoryPreview
+ *      (a write waits for every admitted preview, so holding a preview counts)
+ *   2. rehearsal: withRehearsal (rehearsalConflicts.ts), per rehearsal identity
+ *
+ * Apply (withRehearsalWrite) and Discard: write -> rehearsal. Continue:
+ * preview -> rehearsal. Reviews, conflict edits and drafts: rehearsal only.
+ * Undo, recovery and ordinary git writes: write only. None of them may call
+ * withRepositoryWrite from inside withRehearsal; the renderer's busy flag is
+ * not what keeps these paths apart.
+ */
 const previews = new Map<string, Set<Promise<unknown>>>()
 
 /** Original-worktree writes and recovery/Undo inspection exclude previews too:

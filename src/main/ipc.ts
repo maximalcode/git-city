@@ -144,28 +144,16 @@ export function registerIpc(): void {
     undoRehearsal(rehearsalTool(), repo, identity)
   )
   ipcMain.handle('git-city:rehearsal-apply', (_event, request: RehearsalApplyRequest) =>
-    withRehearsal(request?.report, async () => {
+    applyRehearsal(rehearsalTool(), request, async () => {
       try {
-        if (await rehearsalDraftsExist(request.report)) {
-          const recovery = await inspectRecovery(rehearsalTool(), request.report.origin_worktree)
-          return {
-            kind: 'refused' as const,
-            message: 'Resolve or discard the saved rehearsal editor draft before Apply.',
-            recovery
-          }
-        }
+        return (await rehearsalDraftsExist(request.report))
+          ? 'Resolve or discard the saved rehearsal editor draft before Apply.'
+          : null
       } catch (error) {
-        const recovery = await inspectRecovery(rehearsalTool(), request.report.origin_worktree)
-        return {
-          kind: 'refused' as const,
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Saved rehearsal drafts could not be inspected before Apply.',
-          recovery
-        }
+        return error instanceof Error
+          ? error.message
+          : 'Saved rehearsal drafts could not be inspected before Apply.'
       }
-      return applyRehearsal(rehearsalTool(), request)
     })
   )
   ipcMain.handle('git-city:rehearsal-recovery', (_event, repo: string) =>

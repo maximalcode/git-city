@@ -1147,6 +1147,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     if (!api || !repoPath) return
     try {
       const status = await api.status(repoPath)
+      // Another repository was opened while this one was being read: its
+      // answer, and its fingerprint, belong to a view that is gone (#224).
+      if (get().repoPath !== repoPath) return
       const fp = statusFingerprint(status)
       if (get().statusError !== null) set({ statusError: null })
       if (fp === lastFingerprint) return
@@ -1157,7 +1160,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
       // Swallowed entirely before, so a corrupt index or a repo folder that
       // went away mid-session left the Changes panel showing "Staged (0) /
       // Changes (0)" with a blank list — which reads as a clean tree (#26).
-      set({ statusError: cleanError(err) })
+      if (get().repoPath === repoPath) set({ statusError: cleanError(err) })
     }
   },
 
@@ -1351,6 +1354,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
       // allows — a decision the renderer cannot make, the cache state being
       // invisible to it.
       const analysis = await api.analyzeRepo(repoPath)
+      // a late replay of the repository that was open before must not
+      // replace the city of the one open now (#224)
+      if (get().repoPath !== repoPath) return
       set({
         analysis,
         // watching the latest state (or nowhere in particular) → stay at the tip
@@ -1360,8 +1366,10 @@ export const useStore = create<GitCityState>((set, get, api) => ({
             : snapshotAtCommit(analysis, viewingCommit)
       })
     } catch (err) {
-      set({ opError: { message: cleanError(err) } })
+      if (get().repoPath === repoPath) set({ opError: { message: cleanError(err) } })
     } finally {
+      // Not guarded: the repository reset does not clear this flag, so
+      // dropping it here would leave the next repository stuck "reanalyzing".
       set({ reanalyzing: false })
     }
   },
@@ -1584,7 +1592,9 @@ async function resync(
       .filter((v): v is keyof typeof REPO_VIEWS => v !== 'status')
       .map(async (view) => {
         try {
-          set({ [view]: await REPO_VIEWS[view](api, repoPath) } as Partial<GitCityState>)
+          const value = await REPO_VIEWS[view](api, repoPath)
+          // dropped if another repository was opened meanwhile (#224)
+          if (get().repoPath === repoPath) set({ [view]: value } as Partial<GitCityState>)
         } catch {
           /* see above: a view that won't load is not worth a toast */
         }

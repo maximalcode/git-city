@@ -132,9 +132,11 @@ Before a local `dist:*` build, run `npm run tool:prepare` (requires authenticate
 `gh` and Python 3.10+). Pass a target such as `-- darwin-arm64` to prepare one target.
 The build fails if any selected architecture lacks the exact executable and MIT
 license checksums in `rehearse-toolchain.json`. No PATH tool or latest release is
-accepted. Git City v0.9.2 pins the published
-[git-rehearse v1.3.0 release](https://github.com/maximalcode/git-rehearse/releases/tag/v1.3.0),
-including its tag, source revision and exact archive names. Preparation downloads those
+accepted. [`rehearse-toolchain.json`](rehearse-toolchain.json) is the source of truth for
+the pin: it currently records the published
+[git-rehearse v1.4.0 release](https://github.com/maximalcode/git-rehearse/releases/tag/v1.4.0),
+including its tag, source revision and exact archive names. Git City v0.9.1 and v0.9.2
+shipped with git-rehearse v1.3.0. Preparation downloads those
 release assets and verifies each archive before extracting files, then verifies the
 executable and license. Missing assets or checksum mismatches fail the build; update
 the reviewed pin in a PR rather than bypassing checks.

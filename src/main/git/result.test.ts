@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assertNotOptionLike,
   classifyGitError,
+  FriendlyError,
   failFrom,
   failFromError,
   nothingToDo,
@@ -111,6 +113,19 @@ describe('optionLikeName', () => {
     expect(optionLikeName('v1.0')).toBeNull()
     expect(optionLikeName('feature/x-y')).toBeNull()
     expect(optionLikeName('weird-but-fine')).toBeNull()
+  })
+
+  it('says why, in words the UI can show as they are', () => {
+    const res = optionLikeName('--force')
+    expect(res?.friendly).toBe(true)
+    expect(res?.message).toContain('"--force" starts with "-"')
+  })
+})
+
+describe('assertNotOptionLike', () => {
+  it('throws a FriendlyError for an option-like name and passes a normal one', () => {
+    expect(() => assertNotOptionLike('-x')).toThrow(FriendlyError)
+    expect(() => assertNotOptionLike('abc123')).not.toThrow()
   })
 })
 

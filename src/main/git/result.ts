@@ -71,15 +71,32 @@ export function nothingToDo(message: string): OpResult {
 }
 
 /**
- * Guard for user-supplied names passed to git as positionals: a name starting
- * with '-' would be parsed as an option (e.g. a tag named '-d' turning a
- * create into a delete). Returns a failure OpResult, or null when fine.
+ * Guard for renderer-supplied names passed to git as positionals — branch,
+ * tag, ref, commit-ish. A name starting with '-' would be parsed as an option
+ * (a tag named '-d' turning a create into a delete, a branch "named" '--force'),
+ * so every direct op that puts such a value where git reads options asks this
+ * first, before git is spawned (#225). Returns a failure OpResult, or null when
+ * fine. Paths are not checked here: they go after `--` instead.
  */
 export function optionLikeName(name: string): OpResult | null {
   if (name.startsWith('-')) {
-    return { ok: false, code: 'unknown', message: `Invalid name: ${name}` }
+    return {
+      ok: false,
+      code: 'unknown',
+      message: `"${name}" starts with "-", which git would read as an option. Use a name that does not start with a dash.`,
+      friendly: true
+    }
   }
   return null
+}
+
+/**
+ * optionLikeName for the read-only ops, which answer with data and report a
+ * failure by throwing: the readOnly IPC wrapper shows a FriendlyError verbatim.
+ */
+export function assertNotOptionLike(name: string): void {
+  const bad = optionLikeName(name)
+  if (bad) throw new FriendlyError(bad.message)
 }
 
 /** Build a failed OpResult from a finished git process. */

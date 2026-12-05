@@ -3,6 +3,7 @@ import { join } from 'path'
 import type { ImageDiff, ImageBlob } from '../../shared/types'
 import { imageMime } from '../../shared/imageExt'
 import { runGitBuffer } from './exec'
+import { assertNotOptionLike } from './result'
 
 function toBlob(buf: Buffer | null, mime: string): ImageBlob | null {
   if (!buf || buf.length === 0) return null
@@ -26,6 +27,7 @@ export async function imageDiff(
   let oldBuf: Buffer | null
   let newBuf: Buffer | null
   if (rev) {
+    assertNotOptionLike(rev)
     oldBuf = await runGitBuffer(repoPath, ['show', `${rev}~1:${path}`])
     newBuf = await runGitBuffer(repoPath, ['show', `${rev}:${path}`])
   } else {

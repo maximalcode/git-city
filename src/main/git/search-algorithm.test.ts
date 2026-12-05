@@ -36,7 +36,10 @@ function numstatWith(repoPath: string, algorithm: string): string {
  * exec.ts snapshots process.env into GIT_ENV at module load, so the global
  * config has to be set before a fresh import of the module under test.
  */
-async function detailWithGlobalConfig(repoPath: string, globalConfig: string): Promise<CommitDetail> {
+async function detailWithGlobalConfig(
+  repoPath: string,
+  globalConfig: string
+): Promise<CommitDetail> {
   vi.resetModules()
   process.env.GIT_CONFIG_GLOBAL = globalConfig
   const { commitDetail } = await import('./search')

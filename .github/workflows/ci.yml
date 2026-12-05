@@ -1,6 +1,6 @@
 name: CI
 
-# Typecheck, lint and unit tests on every push and pull request. On Linux the
+# Typecheck, lint, format check and unit tests on every push and pull request. On Linux the
 # unit tests run with the pinned git-rehearse, so the rehearsal tests run too.
 # The job is deliberately named "ci" — branch rulesets reference that exact
 # name as a required status check, so renaming it would silently unprotect main.
@@ -37,6 +37,11 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      # `npm run format` writes and so never fails; without this check
+      # formatting drifted silently on develop (#90). `.claude/` is ignored.
+      - name: Format check
+        run: npm run format:check
 
       # The rehearsal tests under src/main/rehearsal*.test.ts skip unless
       # GIT_CITY_REHEARSE_BIN points at a real git-rehearse, so without these

@@ -26,7 +26,8 @@ The loop for a piece of work:
 3. Build it. Reference the issue in commit messages (`#12`).
 4. **Update the docs in the same PR.** If the change is user-visible, it is not
    finished until the prose says so — see below.
-5. `npm run typecheck && npm run lint && npm test` — same three checks CI runs.
+5. `npm run typecheck && npm run lint && npm run format:check && npm test` — the
+   same four checks CI runs. `npm run format` fixes a failing format check.
 6. Open a PR **targeting `develop`** with `Closes #12` in the body.
 
 `main` is release-only. It moves through `develop` → `main` PRs, and a release is
@@ -205,6 +206,5 @@ here that turns a guard into a lie.
 too. It switches off this repo's commit hook, which is the last check before
 content the gate has not seen becomes a commit. If the hook is failing for a
 reason that is not your change, say so — do not route around it.
-
 
 <!-- END maxi-quality agent-guard -->

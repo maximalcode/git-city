@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { DiffHunk, DiffLine, ImageDiff } from '../../../shared/types'
 import type { DiffFile } from '../../../shared/types'
 import { useRepoQuery } from '../lib/repoQuery'
-import { isLiveState, liveDiffTrigger, useStore } from '../store'
+import { diffIsCurrent, isLiveState, liveDiffTrigger, useStore } from '../store'
 import { pairedWordSpans, toSideBySide, type SbsCell, type WordSpan } from '../lib/wordDiff'
 import { isImagePath } from '../../../shared/imageExt'
 
@@ -33,18 +33,25 @@ export default function DiffPanel(): React.JSX.Element | null {
 
   const { data, loading, error, reload } = useRepoQuery(
     diffOpen && selected && repoPath ? ([repoPath, selected, rev ?? null, trigger] as const) : null,
-    async (api, [repo, path, at]): Promise<{ diff: DiffFile; image: ImageDiff | null }> => {
+    async (
+      api,
+      [repo, path, at]
+    ): Promise<{ diff: DiffFile; image: ImageDiff | null; path: string; at: string | null }> => {
       const diff = await api.getFileDiff(repo, path, at ?? undefined)
       // a binary image → fetch the before/after bytes for a visual diff
       const image =
         diff.binary && isImagePath(path)
           ? await api.imageDiff(repo, path, at ?? undefined).catch(() => null)
           : null
-      return { diff, image }
+      // what it was read for, so a background refetch can keep showing it
+      return { diff, image, path, at }
     }
   )
-  const diff = data?.diff ?? null
-  const imgDiff = data?.image ?? null
+  // only ever the selected file at the selected rev; while a refetch of that
+  // same diff runs, the current one stays on screen instead of blanking
+  const shown = selected && diffIsCurrent(data, selected, rev ?? null) ? data : null
+  const diff = shown?.diff ?? null
+  const imgDiff = shown?.image ?? null
 
   if (!diffOpen || !selected) return null
 
@@ -85,24 +92,23 @@ export default function DiffPanel(): React.JSX.Element | null {
       </div>
 
       <div className="diff-body">
-        {loading && <div className="empty">Loading diff…</div>}
+        {loading && !shown && <div className="empty">Loading diff…</div>}
         {!loading && error && (
           <div className="panel-error">
             <span>{error}</span>
             <button onClick={reload}>Retry</button>
           </div>
         )}
-        {!loading && diff && diff.binary && imgDiff && (imgDiff.old || imgDiff.new) && (
+        {diff && diff.binary && imgDiff && (imgDiff.old || imgDiff.new) && (
           <ImageDiffView diff={imgDiff} />
         )}
-        {!loading && diff && diff.binary && !(imgDiff && (imgDiff.old || imgDiff.new)) && (
+        {diff && diff.binary && !(imgDiff && (imgDiff.old || imgDiff.new)) && (
           <div className="empty">Binary file — no line diff.</div>
         )}
-        {!loading && diff && !diff.binary && diff.hunks.length === 0 && (
+        {diff && !diff.binary && diff.hunks.length === 0 && (
           <div className="empty">No changes to show.</div>
         )}
-        {!loading &&
-          diff &&
+        {diff &&
           !diff.binary &&
           diff.hunks.map((h, hi) =>
             split ? <SplitHunk key={hi} hunk={h} /> : <UnifiedHunk key={hi} hunk={h} />

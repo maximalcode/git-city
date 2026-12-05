@@ -311,6 +311,21 @@ export function liveDiffTrigger(rev: string | null, worktreeRevision: number): n
   return rev === null ? worktreeRevision : null
 }
 
+/**
+ * May the diff panel show `data` for the file and rev now selected? Only when
+ * it was read for exactly those. The live diff refetches in the background on
+ * every working-tree change (#205), and blanking it to "Loading diff…" each
+ * time flickered and lost the scroll position — so the diff on screen stays
+ * while a refetch runs, but never under another file's or rev's name.
+ */
+export function diffIsCurrent(
+  data: { path: string; at: string | null } | null,
+  selected: string,
+  rev: string | null
+): boolean {
+  return data !== null && data.path === selected && data.at === rev
+}
+
 export interface GitCityState extends RehearsalManagementState, RehearsalComparisonState {
   screen: 'welcome' | 'loading' | 'city'
   /** a repo big enough to be worth warning about, awaiting the user's go-ahead */

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { GitCityApi, RepoChangeReason, WorkingStatus } from '../../shared/types'
 import { setBridge } from './lib/bridge'
-import { liveDiffTrigger, statusFingerprint, useStore } from './store'
+import { diffIsCurrent, liveDiffTrigger, statusFingerprint, useStore } from './store'
 
 /**
  * #205: the hunk list and the live diff read file *contents*, but were keyed
@@ -120,5 +120,25 @@ describe('liveDiffTrigger', () => {
 
   it('ignores it for a diff pinned to a historical rev', () => {
     expect(liveDiffTrigger('abc123', 1)).toBe(liveDiffTrigger('abc123', 2))
+  })
+})
+
+describe('diffIsCurrent', () => {
+  it('keeps the diff on screen while the same file and rev refetch', () => {
+    expect(diffIsCurrent({ path: 'a.ts', at: null }, 'a.ts', null)).toBe(true)
+    expect(diffIsCurrent({ path: 'a.ts', at: 'abc' }, 'a.ts', 'abc')).toBe(true)
+  })
+
+  it("never shows one file's diff under another's name", () => {
+    expect(diffIsCurrent({ path: 'a.ts', at: null }, 'b.ts', null)).toBe(false)
+  })
+
+  it('never shows one rev under another', () => {
+    expect(diffIsCurrent({ path: 'a.ts', at: null }, 'a.ts', 'abc')).toBe(false)
+    expect(diffIsCurrent({ path: 'a.ts', at: 'abc' }, 'a.ts', 'def')).toBe(false)
+  })
+
+  it('has nothing to keep without data', () => {
+    expect(diffIsCurrent(null, 'a.ts', null)).toBe(false)
   })
 })

@@ -7,6 +7,7 @@ import type {
   RehearsalRecovery
 } from '../shared/types'
 import { commonRepository, withRepositoryWrite } from './repositoryQueue'
+import { withRehearsalWrite } from './rehearsalConflicts'
 import { rehearsalAvailability, rehearsalShow, runRehearsalTool } from './rehearsal'
 import { rehearsalReviewRevisionLocked } from './rehearsalReview'
 
@@ -107,15 +108,19 @@ export async function inspectRecovery(
   }
 }
 
+/** `draftRefusal` is asked first, under both locks, so it cannot race a draft write. */
 export async function applyRehearsal(
   tool: string | undefined,
-  request: RehearsalApplyRequest
+  request: RehearsalApplyRequest,
+  draftRefusal?: () => Promise<string | null>
 ): Promise<RehearsalApplyResult> {
   const identity = request?.report
   const repo = identity?.origin_worktree
   try {
-    return await withRepositoryWrite(repo, async () => {
+    return await withRehearsalWrite(repo, identity, async () => {
+      const refusal = await draftRefusal?.()
       const recovery = await inspectRecovery(tool, repo)
+      if (refusal) return { kind: 'refused', message: refusal, recovery }
       if (recovery.state !== 'none') return { kind: 'refused', message: recovery.message, recovery }
       if (!tool || !request?.expectedResultRevision) {
         return {

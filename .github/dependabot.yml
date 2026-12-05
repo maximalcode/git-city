@@ -1,0 +1,46 @@
+# Dependency updates (#228). Weekly, against develop like every other change.
+#
+# Minor and patch updates arrive as one grouped PR per ecosystem; each major
+# version is its own PR, because a major is the one that needs reading.
+#
+# Electron majors are ignored on purpose: a new Electron major moves Chromium
+# and Node under the whole app and its packaging, so it is planned work with
+# its own issue, not a bump to merge between other changes. Electron minors and
+# patches (security fixes included) still arrive in the grouped PR.
+#
+# simple-git is the only runtime dependency (see CLAUDE.md); its bumps use the
+# `infra:` prefix #208 used, devDependency bumps use `chore:`.
+
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    labels: [infra]
+    commit-message:
+      prefix: infra
+      prefix-development: chore
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: electron
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    labels: [infra]
+    commit-message:
+      prefix: infra
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]

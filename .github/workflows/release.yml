@@ -2,7 +2,8 @@ name: Release
 
 # Builds the installers for every supported platform: an NSIS .exe on
 # windows-latest, native Intel/Apple Silicon macOS DMGs, and AppImage + deb
-# on ubuntu-latest. PRs build and smoke-test without publishing.
+# on ubuntu-latest. PRs build and smoke-test without publishing, and skip the
+# typecheck/lint/unit checks ci.yml already ran on the same platform.
 #   - Push a tag  v*  ->  builds AND publishes a GitHub Release with every
 #     installer attached.
 #   - "Run workflow" button (workflow_dispatch)  ->  builds only, uploads the
@@ -83,8 +84,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: npm run tool:prepare -- ${{ matrix.platform }}-${{ matrix.arch }}
-      - run: npm run typecheck && npm run lint && npm test
+      # On a pull request, ci.yml already ran these, so the legs skip them
+      # (#228): typecheck and lint are platform-independent and ran in `ci`;
+      # the unit suite ran on Linux in `ci` and on Windows in `ci-windows`;
+      # on macOS the darwin-arm64 leg's real-tool step below runs `npm test`
+      # with GIT_CITY_REHEARSE_BIN set, which only un-skips tests, so it is a
+      # superset of this run. Tags and workflow_dispatch run everything,
+      # because a release must not depend on an earlier run.
+      - name: Typecheck, lint and unit tests
+        if: github.event_name != 'pull_request'
+        run: npm run typecheck && npm run lint && npm test
+      # Only `ci` runs these elsewhere, so only the Linux leg skips them on PRs.
       - name: Test rehearsal tool preparation
+        if: github.event_name != 'pull_request' || matrix.platform != 'linux'
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - run: npm run build
       - name: Prepare published predecessor for retained-data acceptance

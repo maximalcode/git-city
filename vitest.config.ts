@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 /**
  * The git-op suites spawn hundreds of real git processes; running many test
@@ -8,6 +8,9 @@ import { defineConfig } from 'vitest/config'
  */
 export default defineConfig({
   test: {
+    // agent worktrees under .claude/worktrees are whole copies of this
+    // repository; their tests run from their own root, not from here (#230)
+    exclude: [...configDefaults.exclude, '.claude/**'],
     testTimeout: 60_000,
     hookTimeout: 60_000,
     pool: 'threads',

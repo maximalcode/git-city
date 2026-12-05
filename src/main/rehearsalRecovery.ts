@@ -108,6 +108,27 @@ export async function inspectRecovery(
   }
 }
 
+/**
+ * The check before an ordinary git write (#222). git-rehearse 1.4.0 publishes
+ * `<common-dir>/rehearse-apply` before its first ref change for both Apply and
+ * Undo, and removes it only once recovery reports `none`; an interruption
+ * before publishing leaves nothing to recover. So no journal proves no recovery,
+ * and the write skips both tool spawns. A journal, or any doubt about whether
+ * one exists, asks the tool exactly as `inspectRecovery` does. Apply, Undo and
+ * Recover keep calling `inspectRecovery` directly.
+ */
+export async function inspectRecoveryBeforeWrite(
+  tool: string | undefined,
+  repo: string
+): Promise<RehearsalRecovery> {
+  try {
+    if (!(await hasRecoveryFiles(repo))) return clear(repo)
+  } catch {
+    /* Presence unknown: let the full inspection decide. */
+  }
+  return inspectRecovery(tool, repo)
+}
+
 /** `draftRefusal` is asked first, under both locks, so it cannot race a draft write. */
 export async function applyRehearsal(
   tool: string | undefined,

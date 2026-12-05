@@ -41,7 +41,7 @@ import { addWorktree, listWorktrees, removeWorktree } from './git/worktrees'
 import { checkForUpdate } from './updates'
 import { readConflictFile, resolveConflictFile, resolveWholeFile } from './git/conflicts'
 import { mergeAbort, mergeBranch, mergeContinue } from './git/merge'
-import { inspectRecovery } from './rehearsalRecovery'
+import { inspectRecoveryBeforeWrite } from './rehearsalRecovery'
 import { withRepositoryWrite } from './repositoryQueue'
 import { FriendlyError, failFromError, stripNoise } from './git/result'
 import { discardFiles, stageFiles, unstageFiles } from './git/stage'
@@ -100,7 +100,7 @@ function gitDetail(err: unknown, repoPath: string): string | null {
 }
 
 async function recoveryRefusal(repoPath: string): Promise<OpResult | null> {
-  const recovery = await inspectRecovery(
+  const recovery = await inspectRecoveryBeforeWrite(
     resolveRehearsalTool(app.isPackaged, process.resourcesPath),
     repoPath
   )

@@ -4,8 +4,8 @@
  *
  * This is an **allowlist**, and the reason is worth stating. simple-git's
  * block-unsafe-operations plugin inspects the environment you give it and
- * *throws* on anything it considers risky, rather than dropping it. It objects
- * to 17 variables. The previous denylist stripped 6, so an ordinary
+ * *throws* on anything it considers risky, rather than dropping it. In 3.x it
+ * objected to 17 variables (20 in 4.x). The previous denylist stripped 6, so an ordinary
  * `export PAGER=less` in a shell profile made every fetch, pull and push fail
  * with "Use of \"PAGER\" is not permitted without enabling allowUnsafePager" —
  * an option the user has never heard of, about a variable they set for
@@ -22,6 +22,17 @@
  *  - the proxy vars   — corporate networks
  *  - the Windows set  — USERPROFILE/APPDATA are that platform's HOME, and
  *                       SystemRoot is required for sockets to work at all
+ *
+ * simple-git 4 adds a second, separate guard (#208). Every `GIT_*` variable,
+ * plus EDITOR, VISUAL, PAGER, PREFIX and SSH_ASKPASS, is "guarded": one
+ * inherited from the parent process is silently dropped, but one passed
+ * explicitly through `.env()` makes the command *throw* unless it is named in
+ * the `allowEnvironment` option. That is the same failure mode as #44, so the
+ * allowlist below still contains nothing guarded except what we set ourselves,
+ * and that is listed in {@link SIMPLE_GIT_ALLOW_ENVIRONMENT}.
+ *
+ * The 3.x unsafe-variable checks still run on top of that guard, and 4.x adds
+ * VISUAL to them; none of those variables is on the allowlist either.
  */
 const ALLOWED = [
   'PATH',
@@ -53,6 +64,14 @@ const ALLOWED = [
   'PATHEXT',
   'COMSPEC'
 ] as const
+
+/**
+ * The variables {@link remoteEnv} sets that simple-git 4 guards, for its
+ * `allowEnvironment` option. Only `GIT_TERMINAL_PROMPT`, which belongs to no
+ * unsafe category: allowing it lets the value through and enables nothing else.
+ * Every `simpleGit()` that is given `remoteEnv()` must also be given this.
+ */
+export const SIMPLE_GIT_ALLOW_ENVIRONMENT: readonly string[] = ['GIT_TERMINAL_PROMPT']
 
 /**
  * Build the remote-op environment from `source` (defaults to the process

@@ -1,6 +1,8 @@
 import { rmSync } from 'fs'
+import { basename } from 'path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { getFileDiff, parseUnifiedDiff } from './diff'
+import { FriendlyError } from './result'
 import { makeTempRepo, type FixtureRepo } from './fixtures'
 
 const cleanups: string[] = []
@@ -124,5 +126,16 @@ describe('getFileDiff', () => {
     expect(d.title).toMatch(/New file/)
     const added = d.hunks.flatMap((h) => h.lines).filter((l) => l.kind === 'add')
     expect(added.map((l) => l.text)).toEqual(expect.arrayContaining(['brand', 'new']))
+  })
+
+  it('refuses to show a file outside the repository as "untracked" (#232)', async () => {
+    const r = repo()
+    r.write('a.txt', 'base\n')
+    r.commitAll('initial')
+    const out = repo()
+    out.write('secret.txt', 'secret\n')
+    await expect(getFileDiff(r.path, `../${basename(out.path)}/secret.txt`)).rejects.toBeInstanceOf(
+      FriendlyError
+    )
   })
 })

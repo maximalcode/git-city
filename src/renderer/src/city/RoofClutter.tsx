@@ -13,6 +13,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { CityModel, Targets } from './cityData'
 import { useStore } from '../store'
 import { getTheme } from './themes'
+import {
+  layoutRoofClutter,
+  startHeights,
+  type ClutterItem,
+  type ClutterKind,
+  type LayerState
+} from './roofGear'
 
 /**
  * Rooftop clutter — AC units, water tanks, antennas — the "silhouette noise"
@@ -23,13 +30,6 @@ import { getTheme } from './themes'
 
 const dummy = new Object3D()
 const colorScratch = new Color()
-
-/** buildings shorter than this get no roof gear */
-const MIN_H = 7
-/** min footprint side for any clutter */
-const MIN_SIDE = 1.2
-
-type ClutterKind = 'ac' | 'tank' | 'antenna'
 
 let acGeo: BufferGeometry | null = null
 let tankGeo: BufferGeometry | null = null
@@ -82,18 +82,14 @@ const KIND_COLOR: Record<ClutterKind, string> = {
   antenna: '#5d6470'
 }
 
-interface Item {
-  building: number
-  x: number
-  z: number
-  scale: number
-  rot: number
-  shade: number
-}
-
-function pseudo(i: number): number {
-  const s = Math.sin(i * 12.9898) * 43758.5453
-  return s - Math.floor(s)
+/**
+ * Animation memory the layers share, so a rebuilt (or remounted) layer resumes
+ * from where its gear stands. Fresh per model, as Buildings restarts per model.
+ */
+interface Memory {
+  layers: Partial<Record<ClutterKind, LayerState>>
+  /** target heights of the previous `targets`, for gear on a newly qualifying roof */
+  lastHeights: Float32Array | null
 }
 
 export default function RoofClutter({
@@ -106,57 +102,20 @@ export default function RoofClutter({
   const theme = getTheme(useStore((s) => s.themeId))
 
   // deterministic layout: which buildings get what, where on the roof
-  const items = useMemo(() => {
-    const out: Record<ClutterKind, Item[]> = { ac: [], tank: [], antenna: [] }
-    for (let i = 0; i < model.paths.length; i++) {
-      const h = targets.heights[i]
-      const { rect } = model.layout.plots[i]
-      const side = Math.min(rect.w, rect.h)
-      if (h < MIN_H || side < MIN_SIDE) continue
-      const seed = i * 7 + 3
-      const s = Math.min(1, side * 0.42) // gear shrinks on narrow roofs
-      const inset = 0.28 * s + 0.12
-      const px = (): number =>
-        rect.x + inset + pseudo(seed + out.ac.length * 13 + 1) * (rect.w - 2 * inset)
-      const pz = (): number =>
-        rect.y + inset + pseudo(seed + out.ac.length * 17 + 2) * (rect.h - 2 * inset)
-      // every qualifying roof gets 1-2 AC units
-      const nAc = 1 + (pseudo(seed) > 0.55 ? 1 : 0)
-      for (let a = 0; a < nAc; a++) {
-        out.ac.push({
-          building: i,
-          x: px(),
-          z: pz(),
-          scale: s * (0.8 + pseudo(seed + a) * 0.4),
-          rot: Math.floor(pseudo(seed + a + 5) * 4) * (Math.PI / 2),
-          shade: 0.85 + pseudo(seed + a + 9) * 0.3
-        })
-      }
-      // big + tall roofs sometimes carry a water tank
-      if (h > 12 && side > 2 && pseudo(seed + 31) > 0.55) {
-        out.tank.push({
-          building: i,
-          x: px(),
-          z: pz(),
-          scale: s,
-          rot: pseudo(seed + 37) * Math.PI,
-          shade: 0.9 + pseudo(seed + 41) * 0.2
-        })
-      }
-      // tall towers get an antenna
-      if (h > 10 && pseudo(seed + 51) > 0.35) {
-        out.antenna.push({
-          building: i,
-          x: px(),
-          z: pz(),
-          scale: s * (0.9 + pseudo(seed + 53) * 0.6),
-          rot: 0,
-          shade: 1
-        })
-      }
-    }
-    return out
-  }, [model, targets])
+  const items = useMemo(
+    () => layoutRoofClutter(model.layout.plots, targets.heights),
+    [model, targets]
+  )
+
+  const memory = useMemo<Memory>(
+    () => ({ layers: {}, lastHeights: null }),
+    // a new model starts the animation memory afresh
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [model]
+  )
+  useEffect(() => {
+    memory.lastHeights = targets.heights
+  }, [memory, targets])
 
   return (
     <group>
@@ -167,6 +126,7 @@ export default function RoofClutter({
             kind={kind}
             items={items[kind]}
             targets={targets}
+            memory={memory}
             lerpSpeed={theme.lerpSpeed}
           />
         ) : null
@@ -179,19 +139,40 @@ function ClutterLayer({
   kind,
   items,
   targets,
+  memory,
   lerpSpeed
 }: {
   kind: ClutterKind
-  items: Item[]
+  items: ClutterItem[]
   targets: Targets
+  memory: Memory
   lerpSpeed: number
 }): React.JSX.Element {
   const meshRef = useRef<InstancedMesh>(null!)
   const geometry = geometryFor(kind)
   const base = useMemo(() => new Color(KIND_COLOR[kind]), [kind])
 
-  // mirror the buildings' height lerp so gear rides the roof up
-  const anim = useMemo(() => ({ heights: new Float32Array(items.length), settled: false }), [items])
+  // mirror the buildings' height lerp so gear rides the roof up; a rebuilt
+  // layer starts from where its gear stands, not from the ground (#209)
+  const anim = useMemo(
+    () => ({
+      heights: startHeights(
+        items,
+        memory.layers[kind],
+        Object.values(memory.layers),
+        (b) => memory.lastHeights?.[b] ?? 0
+      ),
+      settled: false
+    }),
+    [items, kind, memory]
+  )
+  useEffect(() => {
+    const own: LayerState = { items, heights: anim.heights }
+    memory.layers[kind] = own
+    return () => {
+      if (memory.layers[kind] === own) delete memory.layers[kind]
+    }
+  }, [memory, kind, items, anim])
   useEffect(() => {
     anim.settled = false
   }, [targets, anim])

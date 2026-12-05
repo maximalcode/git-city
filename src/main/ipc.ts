@@ -1,5 +1,40 @@
+import { registerRehearsalDraftQuitBarrier } from './rehearsalDraftQuit'
+import { compareRehearsal } from './rehearsalComparison'
+import {
+  rehearsalReviewFile,
+  rehearsalReviewFiles,
+  rehearsalReviewSummary
+} from './rehearsalReview'
+import { resolveRehearsalTool } from './rehearsalBundle'
+import { inspectUndo, undoRehearsal } from './rehearsalUndo'
+import { listRehearsals, discardRehearsals } from './rehearsalManagement'
+import { stopRehearsal } from './rehearsalProcess'
+import {
+  readRehearsalConflict,
+  saveRehearsalConflict,
+  continueRehearsal,
+  withRehearsal
+} from './rehearsalConflicts'
+import {
+  rehearsalDraftDiscard,
+  rehearsalDraftRead,
+  rehearsalDraftList,
+  rehearsalDraftWrite,
+  rehearsalDraftsExist
+} from './rehearsalDraftIpc'
+import { applyRehearsal, inspectRecovery, recoverRehearsal } from './rehearsalRecovery'
+import { withRepositoryWrite } from './repositoryQueue'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { basename } from 'path'
+import { getRehearsalMode } from './rehearsalModeIpc'
+import { rehearsalAvailability, rehearse, rehearseMerge, rehearsalShow } from './rehearsal'
+import type {
+  RehearsalPlan,
+  RehearsalAction,
+  RehearsalIdentity,
+  RehearsalReport,
+  RehearsalApplyRequest
+} from '../shared/types'
 import type { ProgressInfo } from '../shared/types'
 import { analyze, checkGitInstalled } from './git/analyze'
 import { cloneRepo } from './git/clone'
@@ -9,7 +44,126 @@ import { withRepoLock } from './git/queue'
 import { registerOpsIpc } from './ipcOps'
 
 export function registerIpc(): void {
+  registerRehearsalDraftQuitBarrier()
   registerOpsIpc()
+  ipcMain.handle('git-city:rehearsal-mode', (_event, repo, known, choice) =>
+    getRehearsalMode(repo, known, choice)
+  )
+
+  // Deliberately outside the retrying mutation helper; never fall back to git merge.
+  const rehearsalTool = (): string | undefined =>
+    resolveRehearsalTool(app.isPackaged, process.resourcesPath)
+  ipcMain.handle('git-city:rehearsal-availability', () =>
+    rehearsalAvailability(resolveRehearsalTool(app.isPackaged, process.resourcesPath))
+  )
+  ipcMain.handle(
+    'git-city:rehearse',
+    (_event, repo: string, action: RehearsalAction, target: string, plan?: RehearsalPlan) =>
+      rehearse(rehearsalTool(), repo, action, target, plan)
+  )
+  ipcMain.handle('git-city:rehearse-merge', (_event, repo: string, target: string) =>
+    rehearseMerge(rehearsalTool(), repo, target)
+  )
+  ipcMain.handle('git-city:rehearsal-list', (_event, repo) => listRehearsals(rehearsalTool(), repo))
+  ipcMain.handle('git-city:rehearsal-discard', (_event, repo, identities) =>
+    discardRehearsals(rehearsalTool(), repo, identities)
+  )
+  ipcMain.handle('git-city:rehearsal-stop', (_event, repo) => stopRehearsal(repo))
+  ipcMain.handle('git-city:rehearsal-comparison', (_event, identity: RehearsalIdentity) =>
+    compareRehearsal(rehearsalTool(), identity)
+  )
+  ipcMain.handle('git-city:rehearsal-review-summary', (_event, identity: RehearsalIdentity) =>
+    rehearsalReviewSummary(rehearsalTool(), identity)
+  )
+  ipcMain.handle(
+    'git-city:rehearsal-review-files',
+    (
+      _event,
+      identity: RehearsalIdentity,
+      revision: string,
+      scopeId: string,
+      cursor?: string,
+      filter?: string
+    ) => rehearsalReviewFiles(rehearsalTool(), identity, revision, scopeId, cursor, filter)
+  )
+  ipcMain.handle(
+    'git-city:rehearsal-review-file',
+    (
+      _event,
+      identity: RehearsalIdentity,
+      revision: string,
+      scopeId: string,
+      entryId: string,
+      view
+    ) => rehearsalReviewFile(rehearsalTool(), identity, revision, scopeId, entryId, view)
+  )
+  ipcMain.handle('git-city:rehearsal-show', (_event, identity: RehearsalIdentity) =>
+    withRehearsal(identity, () => rehearsalShow(rehearsalTool(), identity))
+  )
+
+  ipcMain.handle('git-city:rehearsal-conflict-read', (_event, identity, path) =>
+    readRehearsalConflict(rehearsalTool(), identity, path)
+  )
+  ipcMain.handle('git-city:rehearsal-conflict-save', (_event, identity, path, revision, text) =>
+    saveRehearsalConflict(rehearsalTool(), identity, path, revision, text)
+  )
+  ipcMain.handle('git-city:rehearsal-draft-read', (_event, identity, path) =>
+    rehearsalDraftRead(identity, path)
+  )
+  ipcMain.handle('git-city:rehearsal-draft-list', (_event, identity) =>
+    rehearsalDraftList(identity)
+  )
+  ipcMain.handle(
+    'git-city:rehearsal-draft-write',
+    (_event, identity, path, payload, expectedDraftRevision) =>
+      rehearsalDraftWrite(identity, path, payload, expectedDraftRevision)
+  )
+  ipcMain.handle(
+    'git-city:rehearsal-draft-discard',
+    (_event, identity, path, expectedDraftRevision) =>
+      rehearsalDraftDiscard(identity, path, expectedDraftRevision)
+  )
+  ipcMain.handle('git-city:rehearsal-continue', (_event, identity: RehearsalReport) =>
+    continueRehearsal(rehearsalTool(), identity, async () => {
+      try {
+        return (await rehearsalDraftsExist(identity))
+          ? 'Resolve or discard the saved rehearsal editor draft before Continue.'
+          : null
+      } catch (error) {
+        return error instanceof Error
+          ? error.message
+          : 'Saved rehearsal drafts could not be inspected before Continue.'
+      }
+    })
+  )
+
+  ipcMain.handle('git-city:rehearsal-undo-status', (_event, repo: string) =>
+    withRepositoryWrite(repo, () => inspectUndo(rehearsalTool(), repo))
+  )
+  ipcMain.handle('git-city:rehearsal-undo', (_event, repo, identity) =>
+    undoRehearsal(rehearsalTool(), repo, identity)
+  )
+  ipcMain.handle('git-city:rehearsal-apply', (_event, request: RehearsalApplyRequest) =>
+    applyRehearsal(rehearsalTool(), request, async () => {
+      try {
+        return (await rehearsalDraftsExist(request.report))
+          ? 'Resolve or discard the saved rehearsal editor draft before Apply.'
+          : null
+      } catch (error) {
+        return error instanceof Error
+          ? error.message
+          : 'Saved rehearsal drafts could not be inspected before Apply.'
+      }
+    })
+  )
+  ipcMain.handle('git-city:rehearsal-recovery', (_event, repo: string) =>
+    withRepositoryWrite(repo, () => inspectRecovery(rehearsalTool(), repo))
+  )
+  ipcMain.handle(
+    'git-city:rehearsal-recover',
+    (_event, repo: string, id: string, action: 'complete' | 'rollback') =>
+      recoverRehearsal(rehearsalTool(), repo, id, action)
+  )
 
   ipcMain.handle('git-city:check-git', () => checkGitInstalled())
 

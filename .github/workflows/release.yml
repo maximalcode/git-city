@@ -1,8 +1,9 @@
 name: Release
 
 # Builds the installers for every supported platform: an NSIS .exe on
-# windows-latest, two DMGs on macos-latest, and AppImage + deb on
-# ubuntu-latest.
+# windows-latest, native Intel/Apple Silicon macOS DMGs, and AppImage + deb
+# on ubuntu-latest. PRs build and smoke-test without publishing, and skip the
+# typecheck/lint/unit checks ci.yml already ran on the same platform.
 #   - Push a tag  v*  ->  builds AND publishes a GitHub Release with every
 #     installer attached.
 #   - "Run workflow" button (workflow_dispatch)  ->  builds only, uploads the
@@ -22,134 +23,138 @@ on:
   push:
     tags:
       - 'v*'
+  pull_request:
+    branches: [develop, main]
   workflow_dispatch:
 
 jobs:
-  build-win:
-    runs-on: windows-latest
+  package:
+    name: package (${{ matrix.platform }}-${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win32
+            arch: x64
+            build: win
+            targets: nsis
+            executable: dist/win-unpacked/GitCity.exe
+            artifact: dist/*-setup.exe
+          - os: macos-latest
+            platform: darwin
+            arch: arm64
+            build: mac
+            targets: dmg
+            executable: dist/mac-arm64/Git City.app/Contents/MacOS/Git City
+            artifact: dist/*.dmg
+          - os: macos-15-intel
+            platform: darwin
+            arch: x64
+            build: mac
+            targets: dmg
+            executable: dist/mac/Git City.app/Contents/MacOS/Git City
+            artifact: dist/*.dmg
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+            build: linux
+            targets: AppImage deb
+            executable: dist/linux-unpacked/git-city
+            artifact: |
+              dist/*.AppImage
+              dist/*.deb
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      # Guard: a  v1.0.0  tag must match  "version": "1.0.0"  in package.json,
-      # otherwise the installer would be named after the wrong version.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: npm ci
       - name: Verify tag matches package.json version
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          pkg="$(node -p "require('./package.json').version")"
-          if [ "$tag" != "$pkg" ]; then
-            echo "::error::Tag v$tag does not match package.json version $pkg. Bump package.json and re-tag."
-            exit 1
-          fi
-          echo "Tag and package.json agree on version $pkg."
-
-      - name: Run tests
-        run: npm test
-
-      - name: Build Windows installer
-        run: npm run dist:win
-
-      - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: installer-windows
-          path: dist/*-setup.exe
-          if-no-files-found: error
-
-  build-mac:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Verify tag matches package.json version
-        if: startsWith(github.ref, 'refs/tags/v')
+          test "${GITHUB_REF_NAME#v}" = "$(node -p "require('./package.json').version")"
+      - name: Prepare pinned and checksummed tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run tool:prepare -- ${{ matrix.platform }}-${{ matrix.arch }}
+      # On a pull request, ci.yml already ran these, so the legs skip them
+      # (#228): typecheck and lint are platform-independent and ran in `ci`;
+      # the unit suite ran on Linux in `ci` (with the pinned linux-x64 tool,
+      # #250) and on Windows in `ci-windows`; on macOS the darwin-arm64 leg's
+      # real-tool step below runs `npm test` with GIT_CITY_REHEARSE_BIN set,
+      # which only un-skips tests, so it is a superset of this run. That step
+      # stays even though `ci` now runs the rehearsal tests: it is the only
+      # unit run against the darwin build of git-rehearse and a macOS
+      # filesystem. Tags and workflow_dispatch run everything, because a
+      # release must not depend on an earlier run.
+      - name: Typecheck, lint and unit tests
+        if: github.event_name != 'pull_request'
+        run: npm run typecheck && npm run lint && npm test
+      # Only `ci` runs these elsewhere, so only the Linux leg skips them on PRs.
+      - name: Test rehearsal tool preparation
+        if: github.event_name != 'pull_request' || matrix.platform != 'linux'
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - run: npm run build
+      - name: Prepare published predecessor for retained-data acceptance
+        if: matrix.platform == 'darwin' && matrix.arch == 'arm64'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          pkg="$(node -p "require('./package.json').version")"
-          if [ "$tag" != "$pkg" ]; then
-            echo "::error::Tag v$tag does not match package.json version $pkg. Bump package.json and re-tag."
-            exit 1
-          fi
-          echo "Tag and package.json agree on version $pkg."
-
-      - name: Run tests
-        run: npm test
-
-      # Builds both arm64 and x64 DMGs (see electron-builder.yml) — the runner
-      # is Apple Silicon, so the x64 one is a cross-build. Intel Macs are still
-      # common enough that shipping arm64 only would strand a chunk of users.
-      - name: Build macOS installers
-        run: npm run dist:mac
-
-      - name: Upload installer artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: installer-macos
-          path: dist/*.dmg
-          if-no-files-found: error
-
-  build-linux:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Verify tag matches package.json version
-        if: startsWith(github.ref, 'refs/tags/v')
+          python3 - <<'PY'
+          import json, runpy
+          from pathlib import Path
+          prepare = runpy.run_path('scripts/prepare-rehearse.py')
+          pin = json.loads(Path('scripts/fixtures/rehearse-toolchain-v1.3.0.json').read_text())
+          prepare['prepare_target'](pin, 'darwin-arm64', root=Path('build/predecessor'))
+          PY
+      - name: Real-tool and Electron acceptance (Apple Silicon)
+        if: matrix.platform == 'darwin' && matrix.arch == 'arm64'
+        env:
+          GIT_CITY_REHEARSE_BIN: ${{ github.workspace }}/build/rehearse/darwin-arm64/git-rehearse
+          GIT_CITY_REHEARSE_V130_BIN: ${{ github.workspace }}/build/predecessor/build/rehearse/darwin-arm64/git-rehearse
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          pkg="$(node -p "require('./package.json').version")"
-          if [ "$tag" != "$pkg" ]; then
-            echo "::error::Tag v$tag does not match package.json version $pkg. Bump package.json and re-tag."
-            exit 1
-          fi
-          echo "Tag and package.json agree on version $pkg."
-
-      - name: Run tests
-        run: npm test
-
-      # AppImage + deb (see electron-builder.yml). No signing step: Linux has
-      # no SmartScreen/Gatekeeper equivalent, so these run without warnings.
-      - name: Build Linux installers
-        run: npm run dist:linux
-
-      - name: Upload installer artifacts
+          npm test
+          npx playwright test -c playwright.rehearsal.config.ts
+      - name: Preserve Electron failure evidence
+        if: failure() && matrix.platform == 'darwin' && matrix.arch == 'arm64'
         uses: actions/upload-artifact@v4
         with:
-          name: installer-linux
-          path: |
-            dist/*.AppImage
-            dist/*.deb
+          name: rehearsal-acceptance-failures
+          path: test-results/
+          if-no-files-found: ignore
+      # Explicit targets override the dual-architecture local macOS default.
+      - run: npx electron-builder --${{ matrix.build }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never
+      - name: Packaged application and upgrade smoke (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/smoke-package.mjs "${{ matrix.executable }}"
+      - name: Packaged application and upgrade smoke
+        if: runner.os != 'Linux'
+        run: node scripts/smoke-package.mjs "${{ matrix.executable }}"
+      - name: Preserve packaged smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-smoke-${{ matrix.platform }}-${{ matrix.arch }}
+          path: test-results/package-smoke/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.platform }}-${{ matrix.arch }}
+          path: ${{ matrix.artifact }}
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 0 }}
 
   # Only on a version tag: collect every platform's artifact into a single
   # Release with auto-generated notes.
   publish:
-    needs: [build-win, build-mac, build-linux]
+    needs: package
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -159,6 +164,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: installer-*
 
       - name: Publish GitHub Release
         env:

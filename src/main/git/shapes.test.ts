@@ -19,7 +19,6 @@ import { makeTempRepo } from './fixtures'
  * back coherent rather than throwing or silently losing files.
  */
 
-
 /** the HEAD capture's files, materialized out of the columns (#62) */
 const headFiles = (r: RepoAnalysis): ReturnType<typeof materializeSnapshot>['files'] =>
   materializeSnapshot(r, r.snapshots.length - 1).files

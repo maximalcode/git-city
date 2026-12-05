@@ -71,6 +71,14 @@ a monorepo genuinely takes minutes (measured: 14,271 commits → about 130
 seconds). Above roughly 20,000 files you get a warning with the real numbers and
 a way out before the wait starts.
 
+## The repository keeps refreshing itself
+
+If Git City repeatedly refreshes after a Git operation, update to v0.9.2. A transient top-level
+`.git/index.lock` created during a background status read could previously be treated as a refs
+change and start a refresh loop ([#185](https://github.com/maximalcode/git-city/issues/185), fixed
+in [#186](https://github.com/maximalcode/git-city/pull/186)). Real `HEAD`, index, refs and
+worktree changes still refresh the UI.
+
 ## "20,000 of 81,368 files" in the top bar
 
 Not a bug — the scene is showing a subset, and that chip is Git City telling you
@@ -120,8 +128,33 @@ Settings (`,`) has the knobs that matter: turn off effects, reduce motion, and
 lower the detail budget. Git City renders a real 3D scene, so it uses the GPU
 like a game does.
 
+A minimised window draws nothing, so it costs no GPU time while it is out of
+sight; traffic carries on from where it was when you bring it back.
+
 ## Where is my data?
 
 Nowhere but your machine. Git City has no telemetry and no accounts. Its only
 outbound request is a version check against GitHub's public releases API at
 launch — see [SECURITY.md](../SECURITY.md) for exactly what it sends.
+
+## Rehearse mode
+
+If Automatic reports a missing, broken or incompatible tool, repair or reinstall Git City with its compatible bundled tool. For source development,
+repair the configured `GIT_CITY_REHEARSE_BIN` executable. Failed rehearsals never retry as
+direct Git actions. You can explicitly select Off to restore direct supported
+actions, but mandatory recovery blocks still apply across all worktrees. Pull is
+not part of rehearsal routing. See the [Rehearse guide](rehearse.md#choose-a-mode).
+
+If a status check says `git-rehearse did not finish within 120 s and was ended`,
+the tool stopped answering a read-only request (listing, showing a result, or
+checking recovery or Undo), for example on a stalled network drive. Git City
+ends such a request after two minutes so later actions in that repository are
+not held behind it. Nothing was changed and retained rehearsal data is still on
+disk; refresh once the drive or tool responds again. Apply, Undo, recovery
+actions and Discard have no time limit, because ending one part-way could leave
+the repository needing manual recovery. If one of those never finishes, restart
+Git City and follow the recovery status it reports for the repository.
+
+Modes are stored in `rehearsal-modes.json` under Electron's app user-data directory.
+If that file is corrupt or from an incompatible version, preserve it before
+repairing the installation; the app will not overwrite it with defaults.

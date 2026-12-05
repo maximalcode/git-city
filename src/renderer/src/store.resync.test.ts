@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest'
 import type { GitCityApi, RepoAnalysis, WorkingStatus } from '../../shared/types'
 import { setBridge } from './lib/bridge'
-import { useStore } from './store'
+import { OP_VIEWS, useStore, viewsAfter, type OpName } from './store'
 
 /**
  * The first tests of the store itself.
@@ -169,11 +169,11 @@ describe('runOp', () => {
     expect(result).toMatchObject({ ok: false, code: 'not-merged' })
   })
 
-  it('resyncs every view once the op lands', async () => {
+  it('resyncs every view once an op that reloads everything lands', async () => {
     const { api, calls } = fakeBridge()
     setBridge(api)
 
-    await useStore.getState().stage(['a.ts'])
+    await useStore.getState().commit('msg', false)
 
     expect(calls).toContain('status')
     expect(calls).toContain('branches')
@@ -197,7 +197,7 @@ describe('runOp', () => {
     )
   })
 
-it('carries the failure code through to opError so the UI can react', async () => {
+  it('carries the failure code through to opError so the UI can react', async () => {
     const { api } = fakeBridge({
       deleteBranch: () =>
         Promise.resolve({ ok: false, code: 'not-merged', message: 'raw git text' })
@@ -274,5 +274,101 @@ describe('runInteractiveRebase', () => {
     expect(useStore.getState().mergeView).toEqual({ active: 'a.ts', source: 'rebase' })
     expect(useStore.getState().opError).toBeNull()
     expect(useStore.getState().rebaseOpen).toBe(false)
+  })
+})
+
+/**
+ * #251: an op reloads only the views it can change — `status` always, the rest
+ * per `OP_VIEWS`. The reads are the bridge calls made after the op's own call,
+ * each one or more git spawns in the main process.
+ */
+describe('what an op reloads', () => {
+  const EVERY_VIEW = ['status', 'branches', 'stashList', 'tags', 'submodules', 'worktrees']
+
+  /** The bridge calls made after the op's own, in order. */
+  async function readsAfter(op: string, run: () => Promise<unknown>): Promise<string[]> {
+    const { api, calls } = fakeBridge()
+    setBridge(api)
+    await run()
+    expect(calls[0]).toBe(op)
+    return calls.slice(1)
+  }
+
+  // rehearsalRecovery is runOp's own check, made after every op whatever it was
+  it('staging a file reloads status and submodules, nothing else', async () => {
+    const reads = await readsAfter('stage', () => useStore.getState().stage(['a.ts']))
+    expect(reads).toEqual(['rehearsalRecovery', 'status', 'submodules'])
+  })
+
+  it('unstaging a file reloads status and submodules, nothing else', async () => {
+    const reads = await readsAfter('unstage', () => useStore.getState().unstage(['a.ts']))
+    expect(reads).toEqual(['rehearsalRecovery', 'status', 'submodules'])
+  })
+
+  it('discarding a file reloads status and submodules, nothing else', async () => {
+    const reads = await readsAfter('discard', () => useStore.getState().discard(['a.ts']))
+    expect(reads).toEqual(['rehearsalRecovery', 'status', 'submodules'])
+  })
+
+  it('a hunk or a few lines are reloaded like a whole file', async () => {
+    expect(
+      await readsAfter('applyHunk', () => useStore.getState().applyHunk('a.ts', '@@', 'stage'))
+    ).toEqual(['rehearsalRecovery', 'status', 'submodules'])
+    expect(
+      await readsAfter('applyLines', () =>
+        useStore.getState().applyLines('a.ts', '@@', [0], 'discard')
+      )
+    ).toEqual(['rehearsalRecovery', 'status', 'submodules'])
+  })
+
+  it('a failed op is reloaded the same way, since it may have half-applied', async () => {
+    const { api, calls } = fakeBridge({
+      stage: () => Promise.resolve({ ok: false, message: 'nope' })
+    })
+    setBridge(api)
+    await useStore.getState().stage(['a.ts'])
+    expect(calls).toEqual(['stage', 'rehearsalRecovery', 'status', 'submodules'])
+  })
+
+  it('a fetch reloads branches and tags, not stashes or worktrees', async () => {
+    const reads = await readsAfter('fetch', () => useStore.getState().fetch())
+    expect(reads).toEqual(['rehearsalRecovery', 'status', 'branches', 'tags', 'submodules'])
+  })
+
+  it('a commit still reloads every view', async () => {
+    const reads = await readsAfter('commit', () => useStore.getState().commit('msg', false))
+    // then the reanalysis a commit asks for
+    expect(reads).toEqual(['rehearsalRecovery', ...EVERY_VIEW, 'analyzeRepo'])
+  })
+
+  it('abort is decided by the method it actually runs', async () => {
+    useStore.setState({ workingStatus: { ...status(), opState: 'rebase' } })
+    const reads = await readsAfter('rebaseAbort', () => useStore.getState().abortOp())
+    expect(reads).toEqual(['rehearsalRecovery', ...EVERY_VIEW, 'analyzeRepo'])
+  })
+
+  it('every op has a decision, and every decision names real views', () => {
+    // The type is the real guard: OpName is every bridge method answering an
+    // OpResult, so declaring one on GitCityApi without an entry in OP_VIEWS
+    // fails `npm run typecheck`.
+    expectTypeOf<keyof typeof OP_VIEWS>().toEqualTypeOf<OpName>()
+    const known = ['branches', 'stashes', 'tags', 'submodules', 'worktrees']
+    for (const [op, views] of Object.entries(OP_VIEWS)) {
+      if (views === 'all') continue
+      expect(views.length, op).toBeGreaterThan(0)
+      for (const v of views) expect(known, `${op}: ${v}`).toContain(v)
+    }
+  })
+
+  it('status is always reloaded, and an op with no entry reloads everything', () => {
+    for (const op of Object.keys(OP_VIEWS) as OpName[]) expect(viewsAfter(op)[0]).toBe('status')
+    expect(viewsAfter('notAnOp' as OpName)).toEqual([
+      'status',
+      'branches',
+      'stashes',
+      'tags',
+      'submodules',
+      'worktrees'
+    ])
   })
 })

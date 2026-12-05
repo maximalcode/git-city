@@ -1,5 +1,6 @@
 import type { BlameLine, FileCommit } from '../../shared/types'
 import { runGit, runGitResult } from './exec'
+import { assertNotOptionLike } from './result'
 
 /** Commit history for a single file, following it across renames. */
 export async function fileHistory(repoPath: string, path: string): Promise<FileCommit[]> {
@@ -76,7 +77,10 @@ export async function blameFile(
   rev?: string
 ): Promise<BlameLine[]> {
   const args = ['-c', 'core.quotepath=false', 'blame', '--porcelain']
-  if (rev) args.push(rev)
+  if (rev) {
+    assertNotOptionLike(rev)
+    args.push(rev)
+  }
   args.push('--', path)
   const res = await runGitResult(repoPath, args)
   // throw like fileHistory/commitGraph — the readOnly IPC wrapper contains the

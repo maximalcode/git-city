@@ -62,7 +62,7 @@ branches, stashes. Type `@` to search commits, `:` to grep code.
 ![The command palette](docs/media/app-palette.png)
 
 The commit graph draws real branch topology, with ref chips and checkout or
-cherry-pick from any row.
+cherry-pick from any row. Tab to a commit and press Enter or Space to reveal its actions.
 
 ![The commit graph](docs/media/app-graph.png)
 
@@ -78,6 +78,29 @@ requests come through `gh`, `glab`, or `az` (Azure DevOps). Pick one and its cha
 across the city, so you see its blast radius at a glance.
 
 **[The complete feature list](docs/features.md)** has all of it.
+
+## Rehearse before changing your checkout
+
+Merge, Rebase (including interactive plans), and single Cherry-pick can run in a
+retained sandbox. Inspect the complete changed-file list and frozen Changes,
+Before and After views in a resizable workspace, with an optional linked city.
+Resolve conflicts there and explicitly confirm **Apply** to adopt the result.
+Conflict drafts and deliberate hunk decisions survive navigation and restart;
+**Save and stage in sandbox** is a separate action.
+**Automatic / Ask / Off** is shared across linked worktrees. New repositories use
+Automatic; existing recent repositories receive a one-time choice.
+
+![Rehearse workspace reviewing changes in the real repository](docs/media/app-rehearsal.png)
+
+Keep results across restarts, stop previews, confirm discard, or use **Undo Apply**
+when the original worktree still permits it. Interrupted Apply/Undo blocks writes
+until checked recovery. Hooks are not run in rehearsal or Apply; signature presence
+is shown separately from verification, and Git completion does not mean tests ran.
+Apply names the displayed review revision and passes the tool's expected result
+revision; a refreshed or changed result requires a new confirmation.
+Git City bundles git-rehearse v1.4.0 for
+Windows/Linux x64 and both macOS architectures. Read the [Rehearse guide](docs/rehearse.md)
+for the exact guarantee, local-work handling, limits, keyboard controls and recovery.
 
 ## Install
 
@@ -101,14 +124,16 @@ Anything else that goes wrong on first run is in
 
 ## Shortcuts
 
-| Key              | Does                       |
-| ---------------- | -------------------------- |
-| `Ctrl`/`Cmd`+`K` | Command palette            |
-| `Space`          | Play or pause the timeline |
-| `/`              | Find a file and fly to it  |
-| `,`              | Settings                   |
+| Key                                 | Does                        |
+| ----------------------------------- | --------------------------- |
+| `Ctrl`/`Cmd`+`K`                    | Command palette             |
+| `Space`                             | Play or pause the timeline  |
+| `Enter` / `Space` on a graph commit | Show or hide commit actions |
+| `/`                                 | Find a file and fly to it   |
+| `,`                                 | Settings                    |
+| `←` / `→` on the review divider     | Resize the review file list |
 
-The other nine are on [the shortcuts page](docs/shortcuts.md), and the command
+More shortcuts are on [the shortcuts page](docs/shortcuts.md), and the command
 palette lists every one of them without leaving the app.
 
 ## How it works

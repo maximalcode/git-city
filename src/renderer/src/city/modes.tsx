@@ -6,6 +6,7 @@ import type { IconName } from '../lib/icons'
 import { buildCityModel, snapshotTargets, type CityModel } from './cityData'
 import { cacheByLayout } from './modelCache'
 import CityScene from './CityScene'
+import type { RehearsalReviewMarker } from './rehearsalMarkers'
 
 /**
  * The registry of view modes.
@@ -28,9 +29,16 @@ export interface MinimapDot {
 }
 
 export interface SceneProps {
+  /** Frozen comparisons exclude live worktree overlays and operation effects. */
+  liveWorktree?: boolean
   snapshot: Snapshot
   hotspots: string[]
   reviewPaths: string[]
+  /** Optional frozen-review metadata for status-specific markers. */
+  reviewMarkers?: RehearsalReviewMarker[]
+  /** Review-local selection; omitted in the live scene so global selection remains intact. */
+  selectedPath?: string | null
+  onSelectPath?: (path: string) => void
 }
 
 /** What the shell needs from a mode once its model and targets are built. */

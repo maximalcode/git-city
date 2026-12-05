@@ -1,6 +1,7 @@
 name: CI
 
-# Typecheck, lint and unit tests on every push and pull request.
+# Typecheck, lint, format check and unit tests on every push and pull request. On Linux the
+# unit tests run with the pinned git-rehearse, so the rehearsal tests run too.
 # The job is deliberately named "ci" — branch rulesets reference that exact
 # name as a required status check, so renaming it would silently unprotect main.
 #
@@ -17,12 +18,16 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
 
       - name: Install dependencies
         run: npm ci
@@ -33,8 +38,45 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test
+      # `npm run format` writes and so never fails; without this check
+      # formatting drifted silently on develop (#90). `.claude/` is ignored.
+      - name: Format check
+        run: npm run format:check
+
+      # The rehearsal tests under src/main/rehearsal*.test.ts skip unless
+      # GIT_CITY_REHEARSE_BIN points at a real git-rehearse, so without these
+      # two steps a PR that breaks Apply, Undo or recovery could pass the one
+      # check main requires (#250). Both tools come from the reviewed,
+      # checksummed pins, prepared exactly as the package legs in release.yml
+      # do it: the current pin from rehearse-toolchain.json, and the published
+      # v1.3.0 predecessor for the retained-result upgrade tests.
+      - name: Prepare pinned and checksummed tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run tool:prepare -- linux-x64
+
+      - name: Prepare published predecessor for retained-data tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, runpy
+          from pathlib import Path
+          prepare = runpy.run_path('scripts/prepare-rehearse.py')
+          pin = json.loads(Path('scripts/fixtures/rehearse-toolchain-v1.3.0.json').read_text())
+          prepare['prepare_target'](pin, 'linux-x64', root=Path('build/predecessor'))
+          PY
+
+      # Setting the variables only un-skips tests (every use is a
+      # skipIf(!tool)), so this one run is a superset of a plain `npm test`.
+      - name: Test (with the real Rehearse tool)
+        env:
+          GIT_CITY_REHEARSE_BIN: ${{ github.workspace }}/build/rehearse/linux-x64/git-rehearse
+          GIT_CITY_REHEARSE_V130_BIN: ${{ github.workspace }}/build/predecessor/build/rehearse/linux-x64/git-rehearse
         run: npm test
+
+      - name: Test rehearsal tool preparation
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
   # Windows is a shipped target, and its filesystem rules are different enough
   # (no `"` in a name, 260-character paths) that the suite can fail there while
@@ -48,7 +90,7 @@ jobs:
   ci-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:

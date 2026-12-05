@@ -3,7 +3,9 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import prettier from 'eslint-config-prettier'
 
 export default tseslint.config(
-  { ignores: ['out/**', 'dist/**', 'build/**', 'node_modules/**', 'e2e/**'] },
+  // `.claude/worktrees/` holds agent worktrees: whole copies of this repository
+  // that are linted from their own root, not from here (#230)
+  { ignores: ['out/**', 'dist/**', 'build/**', 'node_modules/**', 'e2e/**', '.claude/**'] },
   ...tseslint.configs.recommended,
   {
     files: ['src/renderer/**/*.{ts,tsx}'],

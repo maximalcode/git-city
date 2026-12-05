@@ -799,3 +799,36 @@ describe('probeHost with injected providers (#109)', () => {
     expect(auth).toBeNull()
   })
 })
+
+describe('PR numbers are checked before gh / glab is spawned (#232)', () => {
+  const providers: [string, (run: CliRunner) => HostProvider][] = [
+    ['github', createGithubProvider],
+    ['gitlab', createGitlabProvider]
+  ]
+  const bad: unknown[] = [0, -1, 1.5, NaN, Infinity, 2 ** 53, '7', '--web', null, undefined]
+
+  it.each(providers)('%s refuses anything but a positive safe integer', async (_name, make) => {
+    const { run, calls } = fakeCli({ pr: () => ok(''), mr: () => ok(''), api: () => ok('{}') })
+    const provider = make(run)
+    for (const n of bad) {
+      expect(await provider.checkoutPr('/anywhere', n as number)).toMatchObject({
+        ok: false,
+        code: 'unknown',
+        friendly: true
+      })
+      expect(await provider.pullRequestFiles('/anywhere', n as number)).toMatchObject({
+        ok: false
+      })
+    }
+    expect(calls).toEqual([])
+  })
+
+  it.each(providers)('%s passes a valid number through as before', async (_name, make) => {
+    const { run, calls } = fakeCli({ pr: () => ok(''), mr: () => ok(''), api: () => ok('{}') })
+    const provider = make(run)
+    expect(await provider.checkoutPr('/anywhere', 42)).toEqual({ ok: true })
+    expect(calls.at(-1)?.args.join(' ')).toMatch(/(pr|mr) checkout 42$/)
+    await provider.pullRequestFiles('/anywhere', 42)
+    expect(calls.at(-1)?.args.join(' ')).toContain('42')
+  })
+})

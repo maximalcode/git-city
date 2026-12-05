@@ -1,14 +1,26 @@
 # Releasing Git City
 
 Installers are built in CI by the [`Release`](.github/workflows/release.yml) workflow: an NSIS
-`.exe` on `windows-latest`, two DMGs on `macos-latest` (arm64 and a cross-built x64, since
-Intel Macs are still common), and an AppImage + `.deb` on `ubuntu-latest`.
+`.exe` on `windows-latest`, native DMGs on `macos-latest` (arm64) and
+`macos-15-intel` (x64), and an AppImage + `.deb` on `ubuntu-latest`.
+
+## v0.9.2 preparation
+
+This preparation tracks [#187](https://github.com/maximalcode/git-city/issues/187). It includes
+the watcher fix from [#186](https://github.com/maximalcode/git-city/pull/186), which fixed
+[#185](https://github.com/maximalcode/git-city/issues/185): a transient top-level
+`.git/index.lock` created during a background status read was treated as a refs change and could
+start an endless repository refresh loop. Temporary lock-file events in the top-level Git
+directory are now ignored while real `HEAD`, index, refs and worktree changes still refresh the UI.
+The version metadata is prepared here;
+publishing and tagging happen only after the release is promoted to `main`.
 
 ## Cut a release
 
-1. **Bump the version** in [`package.json`](package.json) (e.g. `0.1.0` -> `1.0.0`). This is the
-   single source of truth; the installers are named after it.
-2. Commit it: `git commit -am "release: v1.0.0"` and push to `main` (via PR as usual).
+1. **Bump the version** in [`package.json`](package.json) and both root version fields in
+   `package-lock.json` together. The installers are named after `package.json`.
+2. Open the preparation PR against `develop`, then promote `develop` to `main` through a
+   release PR after checks pass. Tag the accepted `main` commit, never the preparation branch.
 3. **Tag and push the tag:**
 
    ```bash
@@ -17,9 +29,18 @@ Intel Macs are still common), and an AppImage + `.deb` on `ubuntu-latest`.
    ```
 
 Each build job verifies the tag matches `package.json`, runs the tests and builds its installer.
-A third job then collects every artifact into one **GitHub Release** at
+The publish job then collects every artifact into one **GitHub Release** at
 `https://github.com/maximalcode/git-city/releases` with auto-generated notes. The build jobs
 never create the Release themselves, so the platforms cannot race each other for it.
+
+The same workflow also runs on every pull request, without publishing. There the build jobs skip
+the typecheck, lint and unit tests that `ci` and `ci-windows` already ran, and still build,
+package and smoke-test every installer. `ci` runs the unit suite with the pinned linux-x64
+Rehearse tool (and the v1.3.0 predecessor), so the rehearsal tests are part of the required
+check. The Apple Silicon job still runs the unit suite with the darwin-arm64 tool plus the
+Electron acceptance run: it is the only unit run against the macOS build of the tool and a macOS
+filesystem, and it also covers the plain unit suite on macOS. A tag build or a dry run always runs
+every check, so a release never depends on an earlier run.
 
 You get five files:
 
@@ -113,3 +134,44 @@ users assume the build is broken.
 Fixing it properly needs an **Apple Developer account ($99/yr)** for signing + notarization. Same
 pattern as Windows: store `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / the signing certificate as
 repository secrets and reference them from the macOS build step.
+
+### Pinned Rehearse packages
+
+Before a local `dist:*` build, run `npm run tool:prepare` (requires authenticated
+`gh` and Python 3.10+). Pass a target such as `-- darwin-arm64` to prepare one target.
+The build fails if any selected architecture lacks the exact executable and MIT
+license checksums in `rehearse-toolchain.json`. No PATH tool or latest release is
+accepted. [`rehearse-toolchain.json`](rehearse-toolchain.json) is the source of truth for
+the pin: it currently records the published
+[git-rehearse v1.4.0 release](https://github.com/maximalcode/git-rehearse/releases/tag/v1.4.0),
+including its tag, source revision and exact archive names. Git City v0.9.1 and v0.9.2
+shipped with git-rehearse v1.3.0. Preparation downloads those
+release assets and verifies each archive before extracting files, then verifies the
+executable and license. Missing assets or checksum mismatches fail the build; update
+the reviewed pin in a PR rather than bypassing checks.
+
+When updating the pin, download all four archives and their published `.sha256`
+files. Compare each computed archive hash with both the checksum file and GitHub
+release asset digest, then record the extracted executable and license hashes.
+Run the preparation tests, real-tool acceptance and all four native package jobs.
+The [v0.9.1 integration issue](https://github.com/maximalcode/git-city/issues/182) is
+linked to [release tracking #175](https://github.com/maximalcode/git-city/issues/175);
+merging preparation does not publish or tag a release.
+
+The release workflow also runs on PRs without publishing. Each of Windows x64,
+Linux x64, macOS arm64 and macOS x64 builds on its native runner and launches the
+packaged executable for version, integrity, rehearsal/Apply and retained-metadata
+upgrade checks. Intel macOS is tested natively rather than only cross-built.
+`node scripts/smoke-package.mjs "<packaged executable>"` runs the same local check.
+Pull-request installer artifacts are available for seven days. Download one within
+that window if a review candidate must be retained longer, or use the existing
+manual workflow run to build a fresh candidate: tag and `workflow_dispatch`
+installer artifacts keep the repository's default retention, and diagnostic
+artifacts keep their existing retention. Existing hosted artifacts and release
+assets are unaffected.
+Only tag builds publish installers, after all four package jobs succeed.
+
+The current unsigned macOS distribution preserves the reviewed tool bytes using
+`signIgnore` for `rehearse/`. Adding signing/notarization requires signed upstream
+tool artifacts and a new reviewed digest pin; do not silently sign the binary after
+hashing it. Tool updates are app updates, with no independent background updater.

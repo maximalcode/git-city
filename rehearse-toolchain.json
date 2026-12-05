@@ -1,0 +1,42 @@
+{
+  "version": "1.4.0",
+  "jsonSchema": 1,
+  "metadataSchema": 3,
+  "repository": "maximalcode/git-rehearse",
+  "releaseTag": "v1.4.0",
+  "revision": "20e0cba27146fc6af0040bf0121ea26102d90810",
+  "targets": {
+    "darwin-arm64": {
+      "target": "aarch64-apple-darwin",
+      "archive": "git-rehearse-v1.4.0-aarch64-apple-darwin.tar.gz",
+      "sha256": "7e2626982a2865298e3a96168ab759f2196a6c74a9fa1285c392eb816c4160a9",
+      "executable": "git-rehearse",
+      "binarySha256": "7329deeb425870f4ce4da5214fdc04614457fd5f2b098cc6ff4ce2d27011e44f",
+      "licenseSha256": "93a6ecdcbd3e29aa261196b94b489feda4f33d83e810522f99f3b7fe952e6b7e"
+    },
+    "darwin-x64": {
+      "target": "x86_64-apple-darwin",
+      "archive": "git-rehearse-v1.4.0-x86_64-apple-darwin.tar.gz",
+      "sha256": "b0767906281307756310bcf8dcc95c6f280ec065a9aa711cf18a41f008746916",
+      "executable": "git-rehearse",
+      "binarySha256": "d48942e88367b6cb6c0368a551f1a100d03aad3a32e1cb34871caa2482fef682",
+      "licenseSha256": "93a6ecdcbd3e29aa261196b94b489feda4f33d83e810522f99f3b7fe952e6b7e"
+    },
+    "linux-x64": {
+      "target": "x86_64-unknown-linux-gnu",
+      "archive": "git-rehearse-v1.4.0-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "f2922e3dd29df56aa592fb043ab701a4c4a115a45496bf408e03e81af2390729",
+      "executable": "git-rehearse",
+      "binarySha256": "d7a7e550aadf199deb33aa733b74b79ad088e7be945ea0357985a2d72c091fc6",
+      "licenseSha256": "93a6ecdcbd3e29aa261196b94b489feda4f33d83e810522f99f3b7fe952e6b7e"
+    },
+    "win32-x64": {
+      "target": "x86_64-pc-windows-msvc",
+      "archive": "git-rehearse-v1.4.0-x86_64-pc-windows-msvc.zip",
+      "sha256": "23d62a1db5500b57fe46c86bbb8c3c5977ca49571d3a585e2585704f5cced338",
+      "executable": "git-rehearse.exe",
+      "binarySha256": "adec01f063839365fdba762c484c06d0bb522dbc7a06f0005abc6df584990424",
+      "licenseSha256": "08e8c3a229c173c54570edb9b8baf47614930c4170ba478a10116230412cd89b"
+    }
+  }
+}

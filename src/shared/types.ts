@@ -512,8 +512,453 @@ export interface GitVersion {
   supported: boolean
 }
 
+export interface RehearsalPlan {
+  base: string | null
+  entries: RebaseEntry[]
+}
+
+export type RehearsalAction = 'merge' | 'rebase' | 'cherry-pick'
+
+/** Exact CLI identity; never substitute the implicitly latest rehearsal. */
+export interface RehearsalIdentity {
+  id: string
+  repository: string
+  origin_worktree: string
+  repository_id: string
+}
+
+/** Validated subset of the public git-rehearse schema, never private metadata. */
+export interface RehearsalReport extends RehearsalIdentity {
+  schema: 1
+  repository_hooks?: 'disabled'
+  rerere_resolution_transfer?: 'sandbox_only'
+  /** Presence is object metadata, not cryptographic verification or trust. */
+  signatures?: {
+    sha: string
+    present: boolean
+    verification: 'not_checked'
+    trust: 'not_checked'
+  }[]
+  /** App-session snapshot of the submitted interactive plan, bound to this report ID. */
+  plan?: RehearsalPlan
+  sandbox?: string
+  can_apply?: boolean
+  command: string[]
+  checkout: { kind: 'branch' | 'detached'; target: string }
+  pre_state: Record<string, string>
+  lifecycle: 'kept'
+  /** Bounded process diagnostics for a failed or stopped Git command, not persisted metadata. */
+  diagnostics?: string
+  outcome: 'clean' | 'stopped' | 'failed' | 'incomplete'
+  conflicted: boolean
+  refs: { name: string; before?: string; after?: string }[]
+  conflicts: { path: string; hunks: number }[]
+  drift: {
+    reference: string
+    files: { status: string; path: string }[]
+    commits_before: number
+    commits_after: number
+    replay: { changed: string[]; dropped: string[]; added: string[]; compared: boolean }
+  }[]
+  drift_unexpected: boolean
+  carried?: { paths: string[]; status: string; conflicts: string[]; reason?: string }
+  /** Opaque git-rehearse revision for the exact frozen result, when available. */
+  result_revision?: string
+  /** Authoritative immutable endpoints published by compatible git-rehearse. */
+  result_endpoints?: RehearsalResultEndpoints
+  /** Explicit reason the tool could not publish authoritative result endpoints. */
+  result_unavailable?: string
+}
+
+/** Public git-rehearse v1 result endpoint descriptor. */
+export interface RehearsalResultEndpoints {
+  version: number
+  origin: {
+    rehearsal: string
+    repository: string
+    repository_id: string
+    common_dir: string
+    git_dir: string
+  }
+  action: string[]
+  checkout: { kind: 'branch' | 'detached'; target: string }
+  pre_state: Record<string, string>
+  results: Record<string, string>
+  carried?: {
+    snapshot: string
+    snapshot_ref: string | null
+    snapshot_ref_status: 'present' | 'missing' | 'not_produced' | 'not_needed' | 'unexpected'
+    replay: string | null
+    replay_ref: string | null
+    replay_ref_status: 'present' | 'missing' | 'not_produced' | 'not_needed' | 'unexpected'
+    paths: string[]
+  }
+}
+
+/** Two immutable endpoints sharing one layout and string table. */
+export interface RehearsalComparison {
+  reportKey: string
+  identity: RehearsalIdentity
+  analysis: RepoAnalysis
+  afterAvailable: boolean
+  notice: string
+}
+
+/** Opaque identity/version values used by the frozen Rehearse review reads. */
+export type RehearsalReviewIdentity = RehearsalIdentity
+export type RehearsalReviewRevision = string
+export type RehearsalReviewCursor = string
+
+export type RehearsalReviewScopeKind = 'tracked-worktree' | 'committed-reference'
+export type RehearsalReviewChange = 'added' | 'modified' | 'deleted' | 'renamed' | 'typechange'
+export type RehearsalReviewAvailability =
+  'available' | 'absent' | 'binary' | 'mode-only' | 'too-large' | 'unavailable'
+
+export interface RehearsalReviewEndpoint {
+  kind: 'commit' | 'empty'
+  commit: string | null
+  provenance: 'original' | 'carried' | 'synthetic-empty'
+}
+
+export interface RehearsalReviewReplay {
+  reference: string
+  changed: string[]
+  dropped: string[]
+  added: string[]
+  compared: boolean
+}
+
+export interface RehearsalReviewScope {
+  scopeId: string
+  kind: RehearsalReviewScopeKind
+  label: string
+  refAliases: string[]
+  before: RehearsalReviewEndpoint | null
+  after: RehearsalReviewEndpoint | null
+  available: boolean
+  unavailableReason?: string
+  replay?: RehearsalReviewReplay
+  renameDetectionLimited?: boolean
+}
+
+export interface RehearsalReviewSide {
+  present: boolean
+  mode: string | null
+  objectId: string | null
+}
+
+export interface RehearsalReviewEntry {
+  entryId: string
+  change: RehearsalReviewChange
+  oldPath: string | null
+  newPath: string | null
+  old: RehearsalReviewSide
+  new: RehearsalReviewSide
+  binary: boolean
+  type: 'text' | 'binary' | 'mode' | 'symlink' | 'gitlink' | 'unknown'
+  /** Rename detection is bounded; limited means complete add/delete identity is retained. */
+  rename?: 'detected' | 'not-detected' | 'limited' | 'not-applicable'
+  text: {
+    changes: RehearsalReviewAvailability
+    before: RehearsalReviewAvailability
+    after: RehearsalReviewAvailability
+  }
+  lines: {
+    before: number | null
+    after: number | null
+    additions: number | null
+    deletions: number | null
+  }
+}
+
+/**
+ * Blob-free identity and path metadata for one frozen changed entry.
+ *
+ * The summary carries this complete map so consumers such as the city can
+ * resolve a rendered path without loading a paged content inventory. Content
+ * availability and line counts remain owned by RehearsalReviewEntry, which is
+ * loaded only for the selected entry.
+ */
+export interface RehearsalReviewEntrySummary {
+  entryId: string
+  change: RehearsalReviewChange
+  oldPath: string | null
+  newPath: string | null
+  old: RehearsalReviewSide
+  new: RehearsalReviewSide
+  rename?: 'detected' | 'not-detected' | 'limited' | 'not-applicable'
+}
+
+export interface RehearsalReviewSummary {
+  identity: RehearsalReviewIdentity
+  reviewRevision: RehearsalReviewRevision
+  toolResultRevision: string | null
+  complete: boolean
+  afterAvailable: boolean
+  afterReason: string | null
+  scopes: RehearsalReviewScope[]
+  defaultScopeId: string | null
+  notices: string[]
+  replayWarnings: RehearsalReviewReplay[]
+  carried: { status: string; paths: string[]; included: boolean; reason?: string } | null
+  /** Complete blob-free changed-entry maps, keyed by scope ID. */
+  changeMap: Record<string, RehearsalReviewEntrySummary[]>
+}
+
+export interface RehearsalReviewFilesResult {
+  identity: RehearsalReviewIdentity
+  reviewRevision: RehearsalReviewRevision
+  scopeId: string
+  entries: RehearsalReviewEntry[]
+  nextCursor: RehearsalReviewCursor | null
+  /** Null means the retained result was incomplete, so no total was established. */
+  total: number | null
+  complete: boolean
+  filter: string | null
+}
+
+export type RehearsalReviewFileView = 'changes' | 'before' | 'after'
+export interface RehearsalReviewFileResult {
+  identity: RehearsalReviewIdentity
+  reviewRevision: RehearsalReviewRevision
+  scopeId: string
+  entryId: string
+  view: RehearsalReviewFileView
+  availability: RehearsalReviewAvailability
+  text: string | null
+  hunks: DiffHunk[]
+  entry: RehearsalReviewEntry
+}
+
+/** Inventory belongs to one canonical original worktree. Byte counts are logical,
+ * including shared Git objects; they are not a prediction of freed disk space. */
+export interface RehearsalEntry extends RehearsalIdentity {
+  command: string[]
+  checkout: RehearsalReport['checkout']
+  pre_state: Record<string, string>
+  created_unix: number
+  execution: RehearsalReport['outcome']
+  lifecycle: 'kept' | 'fresh'
+  active: boolean
+  stale: boolean
+  bytes: number | null
+  freeBytes: number | null
+}
+
+export interface RehearsalInventory {
+  repository: string
+  entries: RehearsalEntry[]
+  bytes: number | null
+  freeBytes: number | null
+  lowSpace: boolean
+  protected: boolean
+  warning?: string
+}
+
+export interface RehearsalDiscardResult {
+  discarded: string[]
+  failures: { id: string; message: string }[]
+}
+
+export interface RehearsalConflict {
+  file: ConflictFile
+  /** Original conflict-marker content when the editor was opened. */
+  base_content?: string
+  external?: boolean
+  revision: string
+}
+
+/** The durable owner of an in-progress conflict editor draft. */
+export interface RehearsalDraftKey {
+  repository: string
+  origin_worktree: string
+  repository_id: string
+  rehearsal_id: string
+  path: string
+}
+
+export type RehearsalDraftMode = 'hunks' | 'whole-file'
+export type RehearsalDraftChoice = 'ours' | 'theirs' | 'both' | 'edit'
+
+/** User editing state only; saving a draft never writes the rehearsal sandbox. */
+export interface RehearsalDraftRecord {
+  schema: 1
+  key: RehearsalDraftKey
+  /** Sandbox revision when this draft was based. It is data, not part of ownership. */
+  base_revision: string
+  /** Content shown when the draft was opened, retained for deliberate reconciliation. */
+  base_content: string
+  mode: RehearsalDraftMode
+  whole_file_text: string | null
+  choices: Record<string, RehearsalDraftChoice>
+  edits: Record<string, string>
+  /** Hunk ids explicitly considered by the user; absent choices stay unreviewed. */
+  acknowledged_hunks: string[]
+  draft_revision: number
+  saved_at_unix: number
+}
+
+export type RehearsalDraftStatus =
+  'absent' | 'saved' | 'pending' | 'error' | 'conflict' | 'obsolete' | 'unknown'
+
+export interface RehearsalDraftReadResult {
+  status: RehearsalDraftStatus
+  record: RehearsalDraftRecord | null
+  message?: string
+}
+
+export interface RehearsalDraftListResult {
+  status: 'saved' | 'unknown'
+  records: RehearsalDraftRecord[]
+  message?: string
+}
+
+export interface RehearsalDraftPayload {
+  base_revision: string
+  base_content: string
+  mode: RehearsalDraftMode
+  whole_file_text: string | null
+  choices: Record<string, RehearsalDraftChoice>
+  edits: Record<string, string>
+  acknowledged_hunks: string[]
+}
+
+export interface RehearsalDraftWriteResult {
+  status: RehearsalDraftStatus
+  record: RehearsalDraftRecord | null
+  message?: string
+}
+
+export interface RehearsalDraftDiscardResult {
+  status: RehearsalDraftStatus
+  draft_revision: number | null
+  message?: string
+}
+
+export type RehearsalResult =
+  | { kind: 'report'; report: RehearsalReport }
+  | { kind: 'unavailable' | 'refused' | 'error'; message: string }
+
+/** Recovery permissions are issued by the CLI, never inferred from the phase. */
+export interface RehearsalRecovery {
+  state:
+    | 'none'
+    | 'before_ref_change'
+    | 'after_ref_change'
+    | 'complete'
+    | 'rolling_back'
+    | 'ambiguous'
+    | 'unknown'
+  repository: string
+  rehearsal?: string
+  operation?: 'apply' | 'undo'
+  can_complete: boolean
+  can_rollback: boolean
+  message: string
+}
+
+export interface RehearsalUndoStatus {
+  repository: string
+  rehearsal: string | null
+  worktree: string | null
+  applied_at_unix: number | null
+  available: boolean
+  reason: string | null
+}
+
+export interface RehearsalUndoResult {
+  kind: 'undone' | 'refused' | 'uncertain'
+  message: string
+  recovery: RehearsalRecovery
+}
+
+export interface RehearsalApplyResult {
+  kind: 'applied' | 'refused' | 'uncertain'
+  message: string
+  recovery: RehearsalRecovery
+}
+
+/** Apply is bound to the complete result that was displayed for confirmation. */
+export interface RehearsalApplyRequest {
+  report: RehearsalReport
+  reviewRevision: RehearsalReviewRevision
+  expectedResultRevision: string
+}
+
 /** API exposed to the renderer via the preload bridge. */
+export type RehearsalMode = 'automatic' | 'ask' | 'off'
+export interface RehearsalModeSetting {
+  repository: string
+  /** Existing repositories require an explicit one-time choice. */
+  mode: RehearsalMode | null
+}
+
 export interface GitCityApi {
+  rehearsalMode(
+    repo: string,
+    known: string[],
+    choice?: RehearsalMode
+  ): Promise<RehearsalModeSetting | null>
+  rehearsalAvailability(): Promise<{ available: boolean; configured: boolean; message: string }>
+  rehearse(
+    repoPath: string,
+    action: RehearsalAction,
+    target: string,
+    plan?: RehearsalPlan
+  ): Promise<RehearsalResult>
+  rehearseMerge(repoPath: string, target: string): Promise<RehearsalResult>
+  rehearsalUndoStatus(repo: string): Promise<RehearsalUndoStatus>
+  rehearsalUndo(repo: string, identity: RehearsalUndoStatus): Promise<RehearsalUndoResult>
+  rehearsalApply(request: RehearsalApplyRequest): Promise<RehearsalApplyResult>
+  rehearsalRecovery(repo: string): Promise<RehearsalRecovery>
+  rehearsalRecover(
+    repo: string,
+    id: string,
+    action: 'complete' | 'rollback'
+  ): Promise<RehearsalRecovery>
+  rehearsalConflictRead(identity: RehearsalIdentity, path: string): Promise<RehearsalConflict>
+  rehearsalConflictSave(
+    identity: RehearsalIdentity,
+    path: string,
+    revision: string,
+    text: string | { side: 'ours' | 'theirs' }
+  ): Promise<void>
+  rehearsalDraftRead(identity: RehearsalIdentity, path: string): Promise<RehearsalDraftReadResult>
+  rehearsalDraftList(identity: RehearsalIdentity): Promise<RehearsalDraftListResult>
+  rehearsalDraftWrite(
+    identity: RehearsalIdentity,
+    path: string,
+    payload: RehearsalDraftPayload,
+    expectedDraftRevision: number | null
+  ): Promise<RehearsalDraftWriteResult>
+  rehearsalDraftDiscard(
+    identity: RehearsalIdentity,
+    path: string,
+    expectedDraftRevision: number | null
+  ): Promise<RehearsalDraftDiscardResult>
+  rehearsalContinue(identity: RehearsalIdentity): Promise<RehearsalResult>
+  rehearsalComparison(identity: RehearsalIdentity): Promise<RehearsalComparison>
+  rehearsalReviewSummary(identity: RehearsalReviewIdentity): Promise<RehearsalReviewSummary>
+  rehearsalReviewFiles(
+    identity: RehearsalReviewIdentity,
+    reviewRevision: RehearsalReviewRevision,
+    scopeId: string,
+    cursor?: RehearsalReviewCursor,
+    filter?: string
+  ): Promise<RehearsalReviewFilesResult>
+  rehearsalReviewFile(
+    identity: RehearsalReviewIdentity,
+    reviewRevision: RehearsalReviewRevision,
+    scopeId: string,
+    entryId: string,
+    view: RehearsalReviewFileView
+  ): Promise<RehearsalReviewFileResult>
+  rehearsalShow(identity: RehearsalIdentity): Promise<RehearsalResult>
+  rehearsalList(repo: string): Promise<RehearsalInventory>
+  rehearsalDiscard(repo: string, identities: RehearsalIdentity[]): Promise<RehearsalDiscardResult>
+  /** Stops only the app-owned preview/Continue process for this exact worktree. */
+  rehearsalStop(repo: string): Promise<OpResult>
+
   /** The installed git, or null if there isn't one on PATH. */
   checkGit(): Promise<GitVersion | null>
   selectFolder(): Promise<string | null>

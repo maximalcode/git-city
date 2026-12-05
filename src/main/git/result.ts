@@ -71,15 +71,49 @@ export function nothingToDo(message: string): OpResult {
 }
 
 /**
- * Guard for user-supplied names passed to git as positionals: a name starting
- * with '-' would be parsed as an option (e.g. a tag named '-d' turning a
- * create into a delete). Returns a failure OpResult, or null when fine.
+ * Guard for renderer-supplied names passed to git as positionals — branch,
+ * tag, ref, commit-ish. A name starting with '-' would be parsed as an option
+ * (a tag named '-d' turning a create into a delete, a branch "named" '--force'),
+ * so every direct op that puts such a value where git reads options asks this
+ * first, before git is spawned (#225). Returns a failure OpResult, or null when
+ * fine. Paths are not checked here: they go after `--` instead.
  */
 export function optionLikeName(name: string): OpResult | null {
   if (name.startsWith('-')) {
-    return { ok: false, code: 'unknown', message: `Invalid name: ${name}` }
+    return {
+      ok: false,
+      code: 'unknown',
+      message: `"${name}" starts with "-", which git would read as an option. Use a name that does not start with a dash.`,
+      friendly: true
+    }
   }
   return null
+}
+
+/**
+ * optionLikeName for the read-only ops, which answer with data and report a
+ * failure by throwing: the readOnly IPC wrapper shows a FriendlyError verbatim.
+ */
+export function assertNotOptionLike(name: string): void {
+  const bad = optionLikeName(name)
+  if (bad) throw new FriendlyError(bad.message)
+}
+
+/**
+ * Guard for a renderer-supplied pull/merge request number before it is put on
+ * a `gh` / `glab` command line as a positional, where anything that is not a
+ * plain positive integer could be read as an option or another selector
+ * (#232). Returns a user-facing reason, or null when fine.
+ */
+export function badPrNumber(number: unknown): string | null {
+  if (typeof number === 'number' && Number.isSafeInteger(number) && number > 0) return null
+  return `"${String(number)}" is not a pull request number.`
+}
+
+/** badPrNumber as the uniform failed OpResult, for the ops that return one. */
+export function prNumberRefusal(number: unknown): OpResult | null {
+  const reason = badPrNumber(number)
+  return reason === null ? null : { ok: false, code: 'unknown', message: reason, friendly: true }
 }
 
 /** Build a failed OpResult from a finished git process. */

@@ -1,8 +1,9 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
+import { requireBundledRehearsal, resolveRehearsalTool } from './rehearsalBundle'
 import { registerIpc } from './ipc'
-import { isAppUrl } from './appUrl'
+import { isAppUrl, isExternalWebUrl } from './appUrl'
 
 function createWindow(): void {
   const devUrl =
@@ -40,8 +41,9 @@ function createWindow(): void {
   // never leaves the bundled UI. Without the second handler a top-level
   // navigation would replace the app with a remote page still sitting behind
   // the preload bridge (#42).
+  // Only web links go out; anything else is denied without opening (#207).
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
+    if (isExternalWebUrl(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
@@ -51,7 +53,7 @@ function createWindow(): void {
     // An http(s) link that got here without a target is still a link the user
     // clicked, so honour it the same way the window-open handler does. Anything
     // else (file:, custom schemes) is simply refused.
-    if (url.startsWith('http://') || url.startsWith('https://')) void shell.openExternal(url)
+    if (isExternalWebUrl(url)) void shell.openExternal(url)
   })
 
   if (devUrl) {
@@ -62,6 +64,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  if (app.isPackaged) requireBundledRehearsal(resolveRehearsalTool(true, process.resourcesPath)!)
   registerIpc()
   createWindow()
 

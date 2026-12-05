@@ -1,10 +1,10 @@
-import { existsSync, readdirSync, rmSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { makeTempRepo, type FixtureRepo } from './fixtures'
 import { createTag, deleteTag, listTags } from './tags'
-import { getRebaseTodo, runInteractiveRebase } from './rebaseInteractive'
+import { getRebaseTodo, runInteractiveRebase, shellQuotePath } from './rebaseInteractive'
 import { getWorkingStatus } from './status'
 
 const cleanups: string[] = []
@@ -31,6 +31,32 @@ function fourCommits(): FixtureRepo {
   return r
 }
 const subjects = (r: FixtureRepo): string[] => r.git('log', '--format=%s').trim().split('\n')
+
+/**
+ * Run `fn` with the OS temp dir pointed at a fresh directory named `name`, and
+ * return that directory so the test can check what was left in it.
+ */
+async function withTempDir<T>(
+  name: string,
+  fn: () => Promise<T>
+): Promise<{ dir: string; result: T }> {
+  const parent = mkdtempSync(join(tmpdir(), 'gitcity-test-226-'))
+  cleanups.push(parent)
+  const dir = join(parent, name)
+  mkdirSync(dir)
+  const keys = ['TMPDIR', 'TEMP', 'TMP'] as const
+  const saved = keys.map((k) => process.env[k])
+  for (const k of keys) process.env[k] = dir
+  try {
+    expect(tmpdir()).toBe(dir)
+    return { dir, result: await fn() }
+  } finally {
+    keys.forEach((k, i) => {
+      if (saved[i] === undefined) delete process.env[k]
+      else process.env[k] = saved[i]
+    })
+  }
+}
 
 describe('tags', () => {
   it('creates, lists and deletes tags', async () => {
@@ -98,21 +124,46 @@ describe('getRebaseTodo', () => {
   })
 })
 
+describe('shellQuotePath', () => {
+  it('single-quotes, escapes embedded single quotes and uses forward slashes', () => {
+    expect(shellQuotePath('/tmp/a b/todo')).toBe(`'/tmp/a b/todo'`)
+    expect(shellQuotePath(`/tmp/it's "$x" \`y\``)).toBe(`'/tmp/it'\\''s "$x" \`y\`'`)
+    expect(shellQuotePath('C:\\Users\\Jo Do\\AppData\\Local\\Temp\\gitcity-rebase-x\\todo')).toBe(
+      `'C:/Users/Jo Do/AppData/Local/Temp/gitcity-rebase-x/todo'`
+    )
+  })
+})
+
 describe('interactive rebase', () => {
-  it('drops a commit (and cleans up its todo temp file)', async () => {
+  it('drops a commit (and leaves nothing behind in the temp dir)', async () => {
     const r = fourCommits()
     const { entries, base } = await getRebaseTodo(r.path, 3) // D, C, B (newest first)
     const marked = entries.map((e) => (e.subject === 'C' ? { ...e, action: 'drop' as const } : e))
-    const res = await runInteractiveRebase(r.path, base, marked)
+    const { dir, result: res } = await withTempDir('tmp', () =>
+      runInteractiveRebase(r.path, base, marked)
+    )
     expect(res.ok).toBe(true)
     expect(subjects(r)).toEqual(['D', 'B', 'A'])
     expect(existsSync(join(r.path, 'c.txt'))).toBe(false)
     expect((await getWorkingStatus(r.path)).opState).toBe('none')
-    // the GIT_SEQUENCE_EDITOR todo file must not linger in the temp dir
-    const leftovers = readdirSync(tmpdir()).filter((f) =>
-      f.startsWith(`gitcity-rebase-${process.pid}-`)
+    // the private todo directory must be gone
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  it('works when the temp path holds spaces and shell metacharacters', async () => {
+    const r = fourCommits()
+    const { entries, base } = await getRebaseTodo(r.path, 3)
+    const marked = entries.map((e) => (e.subject === 'C' ? { ...e, action: 'drop' as const } : e))
+    // every character that would break a double-quoted `cp "…"`, plus a single
+    // quote. Windows does not allow `"` in a file name, so it is left out there.
+    const name =
+      process.platform === 'win32' ? `my tmp $HOME \`id\` it's` : `my tmp "q" $HOME \`id\` it's`
+    const { dir, result: res } = await withTempDir(name, () =>
+      runInteractiveRebase(r.path, base, marked)
     )
-    expect(leftovers).toEqual([])
+    expect(res.ok).toBe(true)
+    expect(subjects(r)).toEqual(['D', 'B', 'A'])
+    expect(readdirSync(dir)).toEqual([])
   })
 
   it('reorders commits', async () => {
@@ -150,10 +201,14 @@ describe('interactive rebase', () => {
     // reorder the two conflicting edits to force a conflict
     const { entries, base } = await getRebaseTodo(r.path, 2)
     const swapped = [entries[1], entries[0]]
-    const res = await runInteractiveRebase(r.path, base, swapped)
+    const { dir, result: res } = await withTempDir('tmp', () =>
+      runInteractiveRebase(r.path, base, swapped)
+    )
     expect(res.ok).toBe(false)
     expect(res.code).toBe('conflict')
     expect((await getWorkingStatus(r.path)).opState).toBe('rebase')
+    // a failed rebase still removes its private todo directory
+    expect(readdirSync(dir)).toEqual([])
     // clean up so afterAll can remove the dir
     r.git('rebase', '--abort')
   })

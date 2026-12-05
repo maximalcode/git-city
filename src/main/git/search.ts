@@ -8,6 +8,7 @@ import type {
   GrepResult
 } from '../../shared/types'
 import { runGit, runGitResult } from './exec'
+import { assertNotOptionLike, optionLikeName } from './result'
 
 const DEFAULT_LIMIT = 40
 const TAB = '\t'
@@ -100,7 +101,9 @@ export async function searchCommits(
 
   const eff: CommitSearchScope = scope === 'auto' ? (looksLikeHash(q) ? 'hash' : 'message') : scope
 
-  if (eff === 'hash') {
+  // a hash never starts with '-'; one that does would reach `git show` as an
+  // option, so it skips straight to the message search below (#225)
+  if (eff === 'hash' && !optionLikeName(q)) {
     const res = await runGitResult(repoPath, [
       '-c',
       'core.quotepath=false',
@@ -165,6 +168,7 @@ export async function grepWorkingTree(
 
 /** Full detail for one commit: header, signature state and changed files. */
 export async function commitDetail(repoPath: string, hash: string): Promise<CommitDetail> {
+  assertNotOptionLike(hash)
   const head = await runGit(repoPath, [
     '-c',
     'core.quotepath=false',

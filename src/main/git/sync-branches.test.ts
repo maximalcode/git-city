@@ -1,10 +1,13 @@
 import { rmSync } from 'fs'
+import { createServer, type ServerResponse } from 'http'
+import type { AddressInfo } from 'net'
 import { dirname } from 'path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { createBranch, deleteBranch, listBranches, switchBranch } from './branches'
 import { makeCloneWithRemoteBranches, makeRepoPair, makeTempRepo, type RepoPair } from './fixtures'
 import { getWorkingStatus } from './status'
-import { fetchRemote, pullRemote, pushRemote } from './sync'
+import { cancelCurrentOp, fetchRemote, pullRemote, pushRemote } from './sync'
+import type { ProgressInfo } from '../../shared/types'
 
 const cleanups: string[] = []
 afterAll(() => {
@@ -91,6 +94,50 @@ describe('sync against a local bare origin', () => {
     expect(res.message).toContain('detached HEAD')
     // friendly, so the UI does not replace it with the generic no-upstream text
     expect(res.friendly).toBe(true)
+  }, 60_000)
+
+  it('reports progress while pushing and fetching', async () => {
+    const p = pair()
+    p.a.write('big.txt', 'line\n'.repeat(5_000))
+    p.a.commitAll('something to transfer')
+
+    const pushed: ProgressInfo[] = []
+    expect((await pushRemote(p.a.path, false, (e) => pushed.push(e))).ok).toBe(true)
+    expect(pushed.length).toBeGreaterThan(0)
+    expect(pushed.every((e) => e.phase === 'pushing' && e.total === 100)).toBe(true)
+    // git does not always print a final 100% line for a small local push
+    // before it exits, so only the range is asserted, not the last value
+    expect(pushed.every((e) => e.done >= 0 && e.done <= 100)).toBe(true)
+
+    const fetched: ProgressInfo[] = []
+    expect((await fetchRemote(p.b.path, (e) => fetched.push(e))).ok).toBe(true)
+    expect(fetched.length).toBeGreaterThan(0)
+    expect(fetched.every((e) => e.phase === 'fetching')).toBe(true)
+  }, 60_000)
+
+  it('cancels a fetch that is stuck on the network', async () => {
+    // A remote that accepts the request and never answers: without the abort
+    // signal reaching the child process, this fetch would never return.
+    const held: ServerResponse[] = []
+    const server = createServer((_req, res) => {
+      held.push(res)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const { port } = server.address() as AddressInfo
+      const p = pair()
+      p.a.git('remote', 'set-url', 'origin', `http://127.0.0.1:${port}/repo.git`)
+
+      const pending = fetchRemote(p.a.path, noop)
+      while (held.length === 0) await new Promise((r) => setTimeout(r, 25))
+      cancelCurrentOp()
+      const res = await pending
+      expect(res.ok).toBe(false)
+      expect(res.message).toBe('Operation cancelled.')
+    } finally {
+      for (const res of held) res.destroy()
+      server.close()
+    }
   }, 60_000)
 
   it('surfaces a clean error when the remote is unreachable', async () => {

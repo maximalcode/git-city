@@ -145,6 +145,16 @@ direct Git actions. You can explicitly select Off to restore direct supported
 actions, but mandatory recovery blocks still apply across all worktrees. Pull is
 not part of rehearsal routing. See the [Rehearse guide](rehearse.md#choose-a-mode).
 
+If a status check says `git-rehearse did not finish within 120 s and was ended`,
+the tool stopped answering a read-only request (listing, showing a result, or
+checking recovery or Undo), for example on a stalled network drive. Git City
+ends such a request after two minutes so later actions in that repository are
+not held behind it. Nothing was changed and retained rehearsal data is still on
+disk; refresh once the drive or tool responds again. Apply, Undo, recovery
+actions and Discard have no time limit, because ending one part-way could leave
+the repository needing manual recovery. If one of those never finishes, restart
+Git City and follow the recovery status it reports for the repository.
+
 Modes are stored in `rehearsal-modes.json` under Electron's app user-data directory.
 If that file is corrupt or from an incompatible version, preserve it before
 repairing the installation; the app will not overwrite it with defaults.

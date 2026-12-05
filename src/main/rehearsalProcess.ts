@@ -102,6 +102,36 @@ export async function stopRehearsal(repo: string): Promise<OpResult> {
   }
 }
 
+/*
+ * Time limits (#223). A hung call holds the write queue or the inspection chain
+ * behind it, so read-only calls are ended after a generous limit: killing one
+ * leaves nothing behind (the CLI's locks and reservations are OS-owned and go
+ * with the process). State-changing calls (apply, undo <id>, recover
+ * --complete/--rollback, discard) get no limit: killed at an arbitrary point,
+ * the CLI's journal resumes from its recorded phases, but a partial worktree
+ * write is reported as ambiguous and blocks every write until resolved by hand.
+ * A hung queue is the safer failure. The stoppable execution is ended by the user.
+ */
+const READ_ONLY_LIMIT_MS = 120_000
+let readOnlyLimit = READ_ONLY_LIMIT_MS
+/** Tests only: shorten the read-only limit; `undefined` restores the default. */
+export function setRehearsalReadLimitForTests(ms: number | undefined): void {
+  readOnlyLimit = ms ?? READ_ONLY_LIMIT_MS
+}
+
+/** Milliseconds a call may run, or undefined for no limit. Unknown commands are unlimited. */
+export function rehearsalCallLimit(args: string[], stoppable: boolean): number | undefined {
+  if (stoppable) return undefined
+  const [command, ...rest] = args[0] === '--json' ? args.slice(1) : args
+  const readOnly =
+    command === '--version' ||
+    command === 'show' ||
+    command === 'list' ||
+    (command === 'recover' && !rest.some((arg) => arg.startsWith('-'))) ||
+    (command === 'undo' && rest.length === 1 && rest[0] === '--check')
+  return readOnly ? readOnlyLimit : undefined
+}
+
 // The CLI reserves a rehearsal even during `show`. Serialize this app's public
 // inventory/report reads so a read reservation cannot masquerade as execution.
 const inspections = new Map<string, Promise<unknown>>()
@@ -111,11 +141,12 @@ export function runRehearsalTool(
   cwd?: string,
   stoppable = false
 ): Promise<{ code: number; stdout: string; stderr: string }> {
+  const limit = rehearsalCallLimit(args, stoppable)
   if (!cwd || args[0] !== '--json' || !['show', 'list'].includes(args[1]))
-    return spawnRehearsalTool(tool, args, cwd, stoppable)
+    return spawnRehearsalTool(tool, args, cwd, stoppable, limit)
   const result = (inspections.get(cwd) ?? Promise.resolve())
     .catch(() => undefined)
-    .then(() => spawnRehearsalTool(tool, args, cwd, stoppable))
+    .then(() => spawnRehearsalTool(tool, args, cwd, stoppable, limit))
   inspections.set(cwd, result)
   void result
     .finally(() => {
@@ -129,7 +160,8 @@ async function spawnRehearsalTool(
   tool: string,
   args: string[],
   cwd?: string,
-  stoppable = false
+  stoppable = false,
+  limit?: number
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   await verifyRehearsalInvocation(tool)
   return new Promise((resolve, reject) => {
@@ -139,7 +171,8 @@ async function spawnRehearsalTool(
     }
     const child = spawn(tool, args, {
       cwd,
-      detached: stoppable && process.platform !== 'win32',
+      // Own process group, so stop() also ends the Git children it started.
+      detached: (stoppable || limit !== undefined) && process.platform !== 'win32',
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
@@ -195,6 +228,20 @@ async function spawnRehearsalTool(
       return stopping
     }
     if (stoppable) executions.set(cwd!, { stop, done })
+    let expired: Error | undefined
+    let backstop: ReturnType<typeof setTimeout> | undefined
+    const expiry =
+      limit === undefined
+        ? undefined
+        : setTimeout(() => {
+            expired = new Error(
+              `git-rehearse did not finish within ${limit / 1000} s and was ended. Retained rehearsal data is still on disk; refresh to inspect it.`
+            )
+            void stop().catch(() => undefined)
+            // Settle on close so the next queued call never overlaps it, but do
+            // not wait forever on a child that outlives the SIGKILL escalation.
+            backstop = setTimeout(() => reject(expired), 5000)
+          }, limit)
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {
       bytes += Buffer.byteLength(chunk)
@@ -210,13 +257,19 @@ async function spawnRehearsalTool(
     child.stderr.on('data', (chunk: string) => {
       stderr = (stderr + chunk).slice(-64 * 1024)
     })
-    child.on('error', reject)
+    child.on('error', (error) => {
+      clearTimeout(expiry)
+      reject(error)
+    })
     child.on('close', (code) => {
       closed = true
       clearTimeout(escalation)
+      clearTimeout(expiry)
+      clearTimeout(backstop)
       if (stoppable) executions.delete(cwd!)
       finish()
-      resolve({ code: code ?? -1, stdout, stderr })
+      if (expired) reject(expired)
+      else resolve({ code: code ?? -1, stdout, stderr })
     })
   })
 }

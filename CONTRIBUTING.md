@@ -34,12 +34,12 @@ npx vite -c vite.preview.config.ts   # then open http://localhost:5199/?mock
 ```bash
 npm run typecheck
 npm run lint
+npm run format:check   # Prettier
 npm test
-npm run format     # Prettier
 ```
 
-CI runs the first three on every push and pull request, so running them locally
-just saves you a round trip. The required `ci` check runs `npm test` with the
+CI runs all four on every push and pull request, so running them locally just
+saves you a round trip. A failing format check is fixed by `npm run format`. The required `ci` check runs `npm test` with the
 pinned git-rehearse, which un-skips the rehearsal tests. To run those locally,
 prepare the tool for your machine and point the test run at it:
 

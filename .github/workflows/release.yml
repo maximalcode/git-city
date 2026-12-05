@@ -86,11 +86,14 @@ jobs:
         run: npm run tool:prepare -- ${{ matrix.platform }}-${{ matrix.arch }}
       # On a pull request, ci.yml already ran these, so the legs skip them
       # (#228): typecheck and lint are platform-independent and ran in `ci`;
-      # the unit suite ran on Linux in `ci` and on Windows in `ci-windows`;
-      # on macOS the darwin-arm64 leg's real-tool step below runs `npm test`
-      # with GIT_CITY_REHEARSE_BIN set, which only un-skips tests, so it is a
-      # superset of this run. Tags and workflow_dispatch run everything,
-      # because a release must not depend on an earlier run.
+      # the unit suite ran on Linux in `ci` (with the pinned linux-x64 tool,
+      # #250) and on Windows in `ci-windows`; on macOS the darwin-arm64 leg's
+      # real-tool step below runs `npm test` with GIT_CITY_REHEARSE_BIN set,
+      # which only un-skips tests, so it is a superset of this run. That step
+      # stays even though `ci` now runs the rehearsal tests: it is the only
+      # unit run against the darwin build of git-rehearse and a macOS
+      # filesystem. Tags and workflow_dispatch run everything, because a
+      # release must not depend on an earlier run.
       - name: Typecheck, lint and unit tests
         if: github.event_name != 'pull_request'
         run: npm run typecheck && npm run lint && npm test

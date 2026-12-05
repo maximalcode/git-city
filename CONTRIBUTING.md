@@ -39,7 +39,14 @@ npm run format     # Prettier
 ```
 
 CI runs the first three on every push and pull request, so running them locally
-just saves you a round trip.
+just saves you a round trip. The required `ci` check runs `npm test` with the
+pinned git-rehearse, which un-skips the rehearsal tests. To run those locally,
+prepare the tool for your machine and point the test run at it:
+
+```bash
+npm run tool:prepare -- darwin-arm64   # or darwin-x64, linux-x64; needs an authenticated gh
+GIT_CITY_REHEARSE_BIN="$PWD/build/rehearse/darwin-arm64/git-rehearse" npm test
+```
 
 Then update the docs, in the same pull request. If your change is user-visible —
 something you could screenshot, something a user could press, or a number a user

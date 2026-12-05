@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAppUrl } from './appUrl'
+import { isAppUrl, isExternalWebUrl } from './appUrl'
 
 /**
  * Each `false` here is a navigation the window must refuse. The renderer holds
@@ -43,5 +43,42 @@ describe('isAppUrl', () => {
   it('refuses anything that is not a URL at all', () => {
     expect(isAppUrl('javascript:alert(1)', dev)).toBe(false)
     expect(isAppUrl('', packaged)).toBe(false)
+  })
+})
+
+/**
+ * Whatever this allows is handed to `shell.openExternal`, which passes it to the
+ * operating system. Each `false` is a URL that would otherwise launch whatever
+ * application happens to be registered for its scheme (#207).
+ */
+describe('isExternalWebUrl', () => {
+  it('allows http and https links', () => {
+    expect(isExternalWebUrl('http://example.com/')).toBe(true)
+    expect(isExternalWebUrl('https://github.com/maximalcode/git-city/pull/1')).toBe(true)
+  })
+
+  it('allows an uppercase scheme, since URL parsing normalises it', () => {
+    expect(isExternalWebUrl('HTTPS://example.com/')).toBe(true)
+  })
+
+  it('refuses a local file', () => {
+    expect(isExternalWebUrl('file:///etc/passwd')).toBe(false)
+  })
+
+  it('refuses javascript:', () => {
+    expect(isExternalWebUrl('javascript:alert(1)')).toBe(false)
+  })
+
+  it('refuses a custom application scheme', () => {
+    expect(isExternalWebUrl('vscode://file/x')).toBe(false)
+  })
+
+  it('refuses mailto:', () => {
+    expect(isExternalWebUrl('mailto:a@b.c')).toBe(false)
+  })
+
+  it('refuses anything that is not a URL at all', () => {
+    expect(isExternalWebUrl('')).toBe(false)
+    expect(isExternalWebUrl('not a url :: at all')).toBe(false)
   })
 })

@@ -1,7 +1,7 @@
 import { simpleGit, type SimpleGit } from 'simple-git'
 import type { OpResult, ProgressInfo } from '../../shared/types'
 import { runGit, searchPath } from './exec'
-import { remoteEnv } from './remoteEnv'
+import { remoteEnv, SIMPLE_GIT_ALLOW_ENVIRONMENT } from './remoteEnv'
 import { failFromError, ok } from './result'
 
 /**
@@ -28,6 +28,7 @@ function makeGit(
   return simpleGit({
     baseDir: repoPath,
     abort: controller.signal,
+    allowEnvironment: SIMPLE_GIT_ALLOW_ENVIRONMENT,
     progress({ progress }) {
       onProgress({ phase, done: progress, total: 100 })
     }

@@ -4,7 +4,7 @@ import { join } from 'path'
 import { simpleGit } from 'simple-git'
 import type { ProgressInfo } from '../../shared/types'
 import { runGitResult, searchPath } from './exec'
-import { remoteEnv } from './remoteEnv'
+import { remoteEnv, SIMPLE_GIT_ALLOW_ENVIRONMENT } from './remoteEnv'
 import { classifyGitError, FriendlyError } from './result'
 
 /** Derive a safe directory name from a repo URL, e.g. ".../expressjs/express.git" → "express". */
@@ -107,6 +107,7 @@ export async function cloneRepo(
   if (reuse) return dest
 
   const git = simpleGit({
+    allowEnvironment: SIMPLE_GIT_ALLOW_ENVIRONMENT,
     progress({ progress }) {
       onProgress({ phase: 'cloning', done: progress, total: 100 })
     }

@@ -41,6 +41,9 @@ test('parallel worktree previews preserve origins and stale Apply keeps the revi
   })
   try {
     const page = await app.firstWindow()
+    // Electron 45 hands over the window before its first navigation has
+    // settled; evaluating at once can land in the context that is replaced
+    await page.waitForLoadState('domcontentloaded')
     const results = await page.evaluate(
       ([first, second]) =>
         Promise.all([

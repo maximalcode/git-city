@@ -129,6 +129,9 @@ test('known repository choice, linked-worktree restart, missing tool and explici
   let app = await launch(tool)
   try {
     let page = await app.firstWindow()
+    // Electron 45 hands over the window before its first navigation has
+    // settled; evaluating at once can land in the context that is replaced
+    await page.waitForLoadState('domcontentloaded')
     await page.evaluate(
       (path) => localStorage.setItem('gitcity.recent', JSON.stringify([path])),
       root

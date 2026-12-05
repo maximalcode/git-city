@@ -154,8 +154,11 @@ describe('interactive rebase', () => {
     const r = fourCommits()
     const { entries, base } = await getRebaseTodo(r.path, 3)
     const marked = entries.map((e) => (e.subject === 'C' ? { ...e, action: 'drop' as const } : e))
-    // every character that would break a double-quoted `cp "…"`, plus a single quote
-    const { dir, result: res } = await withTempDir(`my tmp "q" $HOME \`id\` it's`, () =>
+    // every character that would break a double-quoted `cp "…"`, plus a single
+    // quote. Windows does not allow `"` in a file name, so it is left out there.
+    const name =
+      process.platform === 'win32' ? `my tmp $HOME \`id\` it's` : `my tmp "q" $HOME \`id\` it's`
+    const { dir, result: res } = await withTempDir(name, () =>
       runInteractiveRebase(r.path, base, marked)
     )
     expect(res.ok).toBe(true)

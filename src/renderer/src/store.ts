@@ -253,6 +253,10 @@ const REPO_STATE_RESET: Partial<GitCityState> = {
   rebaseOpen: false,
   reflogOpen: false,
   panel: 'none',
+  // An op or a reanalysis still running for the repository being left keeps
+  // running, but its spinner is not the next repository's to show (#229).
+  opInProgress: null,
+  reanalyzing: false,
   opError: null,
   confirm: null,
   mergeView: null,
@@ -1368,9 +1372,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     } catch (err) {
       if (get().repoPath === repoPath) set({ opError: { message: cleanError(err) } })
     } finally {
-      // Not guarded: the repository reset does not clear this flag, so
-      // dropping it here would leave the next repository stuck "reanalyzing".
-      set({ reanalyzing: false })
+      // The repository reset clears this flag on a switch, so a late finish
+      // here would only clear the next repository's own reanalysis (#229).
+      if (get().repoPath === repoPath) set({ reanalyzing: false })
     }
   },
 
@@ -1583,10 +1587,12 @@ async function resync(
   get: () => GitCityState,
   views: readonly RepoView[] = ALL_VIEWS
 ): Promise<void> {
+  // read before the status await: asked afterwards, a resync for the
+  // repository just left reloaded every view of the one just opened (#229)
+  const { repoPath } = get()
   if (views.includes('status')) await get().refreshStatus()
   const api = bridge()
-  const { repoPath } = get()
-  if (!api || !repoPath) return
+  if (!api || !repoPath || get().repoPath !== repoPath) return
   await Promise.all(
     views
       .filter((v): v is keyof typeof REPO_VIEWS => v !== 'status')
@@ -1633,19 +1639,27 @@ async function runOp(
   const api = bridge()
   const { repoPath } = get()
   if (!api || !repoPath) return NOT_RUN
+  // Another repository may be opened while the op runs (a slow push). What the
+  // op leaves behind belongs to the one it ran in, so from then on it writes
+  // nothing — except a failure, reported under that repository's name (#229).
+  const stillHere = (): boolean => get().repoPath === repoPath
   set({ opInProgress: { label, cancellable: opts.cancellable === true }, opError: null })
   let result: OpResult
   try {
     result = await fn(api, repoPath)
   } catch (err) {
     const failure: OpResult = { ok: false, message: cleanError(err) }
-    set({ opInProgress: null, opError: { message: failure.message ?? '', code: failure.code } })
+    if (stillHere())
+      set({ opInProgress: null, opError: { message: failure.message ?? '', code: failure.code } })
+    else reportElsewhere(set, repoPath, failure)
     return failure
   }
+  if (!stillHere()) return reportElsewhere(set, repoPath, result)
   set({ opInProgress: null })
 
   await get().checkRehearsalRecovery()
   await resync(set, get)
+  if (!stillHere()) return reportElsewhere(set, repoPath, result)
   // even a failed op may have half-applied, so bump either way
   bumpWorktreeRevision(set, get)
 
@@ -1668,6 +1682,37 @@ async function runOp(
   if (opts.closeMerge || opts.closeMergeOnSuccess) set({ mergeView: null })
   if (opts.effect) triggerEffect(set, get, opts.effect)
   if (opts.reanalyze) await get().refreshAnalysis()
+  return result
+}
+
+/**
+ * The op's outcome, once the repository it ran in is no longer open.
+ *
+ * Success has nothing left to do here. A failure is still said — a push that
+ * failed silently reads as a push that worked — but under the repository's
+ * folder name, since the toast now sits over another one (or the welcome
+ * screen). A conflict is said too: the merge view that would have handled it
+ * belongs to the repository that is gone. Returns the result unchanged.
+ */
+function reportElsewhere(
+  set: (partial: Partial<GitCityState>) => void,
+  repoPath: string,
+  result: OpResult
+): OpResult {
+  if (!result.ok) {
+    const name =
+      repoPath
+        .replace(/[\\/]+$/, '')
+        .split(/[\\/]/)
+        .pop() || repoPath
+    set({
+      opError: {
+        message: `In ${name}: ${opMessage(result)}`,
+        code: result.code,
+        gitOutput: result.gitOutput
+      }
+    })
+  }
   return result
 }
 

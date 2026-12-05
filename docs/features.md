@@ -94,7 +94,10 @@ they cannot start a refresh loop.
 gpg-agent or ssh-agent and are never handled by the app.
 
 **Fetch, pull and push** with progress and cancel. Force-push does not exist in
-this app, by design.
+this app, by design. If you open another repository while one of these is still
+running, it finishes in the background: the new repository does not show its
+spinner or its result, and if it fails, the error toast names the repository it
+failed in (for example `In my-repo: …`).
 
 **Branches**, including remote-tracking ones. Merge, rebase, cherry-pick,
 stashes and tags.

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { DiffHunk, DiffLine, ImageDiff } from '../../../shared/types'
 import type { DiffFile } from '../../../shared/types'
 import { useRepoQuery } from '../lib/repoQuery'
-import { isLiveState, useStore } from '../store'
+import { isLiveState, liveDiffTrigger, useStore } from '../store'
 import { pairedWordSpans, toSideBySide, type SbsCell, type WordSpan } from '../lib/wordDiff'
 import { isImagePath } from '../../../shared/imageExt'
 
@@ -27,9 +27,12 @@ export default function DiffPanel(): React.JSX.Element | null {
 
   // An explicit rev (opened from a history commit) wins over the timeline context.
   const rev = diffRev ?? (!live && analysis ? analysis.snapshots[snapshotIndex]?.hash : undefined)
+  // the working-tree diff goes stale when the working tree changes; a diff at
+  // a fixed rev does not, so it does not subscribe to the revision (#205)
+  const trigger = useStore((s) => liveDiffTrigger(rev ?? null, s.worktreeRevision))
 
   const { data, loading, error, reload } = useRepoQuery(
-    diffOpen && selected && repoPath ? ([repoPath, selected, rev ?? null] as const) : null,
+    diffOpen && selected && repoPath ? ([repoPath, selected, rev ?? null, trigger] as const) : null,
     async (api, [repo, path, at]): Promise<{ diff: DiffFile; image: ImageDiff | null }> => {
       const diff = await api.getFileDiff(repo, path, at ?? undefined)
       // a binary image → fetch the before/after bytes for a visual diff

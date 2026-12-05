@@ -302,6 +302,15 @@ export function statusFingerprint(s: WorkingStatus | null): string {
   }|${s.files.map((f) => `${f.path}:${f.index}${f.worktree}${f.conflicted ? 'C' : ''}`).join(',')}`
 }
 
+/**
+ * The staleness trigger for the live working-tree diff (#205): the revision
+ * when no `rev` pins the diff to history, and nothing when one does — a commit
+ * that already happened does not change because the working tree did.
+ */
+export function liveDiffTrigger(rev: string | null, worktreeRevision: number): number | null {
+  return rev === null ? worktreeRevision : null
+}
+
 export interface GitCityState extends RehearsalManagementState, RehearsalComparisonState {
   screen: 'welcome' | 'loading' | 'city'
   /** a repo big enough to be worth warning about, awaiting the user's go-ahead */
@@ -410,6 +419,15 @@ export interface GitCityState extends RehearsalManagementState, RehearsalCompari
    * clean" — the panel shows an error with a Retry instead of an empty list.
    */
   statusError: string | null
+  /**
+   * Bumped whenever file contents may have changed: after every operation
+   * through `runOp`, and on a watcher-reported working-tree or index change.
+   * Reads of contents (hunks, the live diff) put it in their query key.
+   * The status fingerprint is not enough for them: staging one more hunk of an
+   * `MM` file changes no status letter, so a list keyed on the letters kept
+   * headers git no longer has (#205). Monotonic; never reset.
+   */
+  worktreeRevision: number
   opError: { message: string; code?: OpResult['code']; gitOutput?: string } | null
   confirm: ConfirmRequest | null
   mergeView: MergeViewState | null
@@ -852,6 +870,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   panel: 'none',
   opInProgress: null,
   statusError: null,
+  worktreeRevision: 0,
   opError: null,
   confirm: null,
   mergeView: null,
@@ -888,6 +907,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
       // awaited, not fired and forgotten, because the reload pill below is
       // decided by comparing the HEAD this brings back against the analysis
       await get().refreshStatus()
+      if (reasons.includes('worktree') || reasons.includes('index')) bumpWorktreeRevision(set, get)
       if (reasons.includes('head') || reasons.includes('refs')) {
         // status is already current, and submodules/worktrees don't move on a
         // ref change — this is the one caller that resyncs less than everything
@@ -1601,6 +1621,8 @@ async function runOp(
 
   await get().checkRehearsalRecovery()
   await resync(set, get)
+  // even a failed op may have half-applied, so bump either way
+  bumpWorktreeRevision(set, get)
 
   if (!result.ok) {
     if (result.code === 'conflict' && opts.conflictsOpenMerge) {
@@ -1622,6 +1644,13 @@ async function runOp(
   if (opts.effect) triggerEffect(set, get, opts.effect)
   if (opts.reanalyze) await get().refreshAnalysis()
   return result
+}
+
+function bumpWorktreeRevision(
+  set: (partial: Partial<GitCityState>) => void,
+  get: () => GitCityState
+): void {
+  set({ worktreeRevision: get().worktreeRevision + 1 })
 }
 
 function triggerEffect(

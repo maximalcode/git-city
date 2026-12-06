@@ -146,8 +146,24 @@ test('known repository choice, linked-worktree restart, missing tool and explici
     await page.keyboard.press('Enter')
     await expect(chooser).not.toBeVisible()
     await expect(page.getByRole('combobox', { name: /Rehearse mode/ })).toHaveValue('ask')
+    // experiment (#271): what is mounted and focused when the keys are sent?
+    const probe = () =>
+      page.evaluate(() => {
+        const a = document.activeElement as HTMLElement | null
+        return JSON.stringify({
+          cityRoot: !!document.querySelector('.city-root'),
+          loading: !!document.querySelector('.loading, .loading-screen'),
+          guide: [...document.querySelectorAll('button')].some((b) => b.textContent === 'Got it'),
+          active: a ? `${a.tagName}.${a.className}|${a.getAttribute('aria-label') ?? ''}` : null,
+          inModeSection: !!a?.closest('.rehearsal-mode'),
+          selectDisabled: (document.querySelector('.rehearsal-mode select') as HTMLSelectElement)
+            ?.disabled
+        })
+      })
+    console.log('[diag271] mode before keys', await probe())
     await page.keyboard.press('Escape')
     await page.keyboard.press('b')
+    console.log('[diag271] mode after keys', await probe())
     await expect(
       page.getByRole('button', { name: 'Rehearse rebase', exact: true }).first()
     ).toBeVisible()

@@ -34,13 +34,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            platform: win32
-            arch: x64
-            build: win
-            targets: nsis
-            executable: dist/win-unpacked/GitCity.exe
-            artifact: dist/*-setup.exe
           - os: macos-latest
             platform: darwin
             arch: arm64
@@ -48,22 +41,6 @@ jobs:
             targets: dmg
             executable: dist/mac-arm64/Git City.app/Contents/MacOS/Git City
             artifact: dist/*.dmg
-          - os: macos-15-intel
-            platform: darwin
-            arch: x64
-            build: mac
-            targets: dmg
-            executable: dist/mac/Git City.app/Contents/MacOS/Git City
-            artifact: dist/*.dmg
-          - os: ubuntu-latest
-            platform: linux
-            arch: x64
-            build: linux
-            targets: AppImage deb
-            executable: dist/linux-unpacked/git-city
-            artifact: |
-              dist/*.AppImage
-              dist/*.deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -119,32 +96,39 @@ jobs:
         env:
           GIT_CITY_REHEARSE_BIN: ${{ github.workspace }}/build/rehearse/darwin-arm64/git-rehearse
           GIT_CITY_REHEARSE_V130_BIN: ${{ github.workspace }}/build/predecessor/build/rehearse/darwin-arm64/git-rehearse
+        # experiment (#271): measure the runner and repeat the flaky specs.
         run: |
-          npm test
-          npx playwright test -c playwright.rehearsal.config.ts
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize hw.model || true
+          system_profiler SPDisplaysDataType || true
+          mkdir -p test-results/diag
+          (while :; do date +%T; top -l 2 -s 2 -n 10 -o cpu -stats pid,cpu,rsize,command | awk '/^Processes:/{c++} c==2'; sleep 2; done) > test-results/diag/top.txt 2>&1 &
+          npx playwright test -c playwright.rehearsal.config.ts e2e/aaa-diag.electron.ts || true
+          npx playwright test -c playwright.rehearsal.config.ts --retries=0 --repeat-each=10 e2e/rehearsal-review.electron.ts:11 e2e/rehearsal-mode.electron.ts:101 e2e/rehearsal-undo.electron.ts:10
       - name: Preserve Electron failure evidence
-        if: failure() && matrix.platform == 'darwin' && matrix.arch == 'arm64'
+        if: always() && matrix.platform == 'darwin' && matrix.arch == 'arm64'
         uses: actions/upload-artifact@v4
         with:
           name: rehearsal-acceptance-failures
           path: test-results/
           if-no-files-found: ignore
       # Explicit targets override the dual-architecture local macOS default.
-      - run: npx electron-builder --${{ matrix.build }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never
+      - if: false # experiment (#271)
+        run: npx electron-builder --${{ matrix.build }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never
       - name: Packaged application and upgrade smoke (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/smoke-package.mjs "${{ matrix.executable }}"
       - name: Packaged application and upgrade smoke
-        if: runner.os != 'Linux'
+        if: false # experiment (#271)
         run: node scripts/smoke-package.mjs "${{ matrix.executable }}"
       - name: Preserve packaged smoke evidence
-        if: always()
+        if: false # experiment (#271)
         uses: actions/upload-artifact@v4
         with:
           name: package-smoke-${{ matrix.platform }}-${{ matrix.arch }}
           path: test-results/package-smoke/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - if: false # experiment (#271)
+        uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.platform }}-${{ matrix.arch }}
           path: ${{ matrix.artifact }}

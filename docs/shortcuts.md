@@ -70,9 +70,13 @@ Saved rehearsals, Technical details and the exact Undo Apply disclosure. Escape
 closes the panel only while focus is inside it; closing returns focus to its entry.
 Stop and Keep remain in the footer during execution. Apply and Discard
 confirmations are modal; Escape cancels them without closing the panel.
-Apply and Undo confirmations are invalidated when their displayed subject is
-refreshed or changes. Return to the current result and confirm again; no extra
-per-file acknowledgement is required.
+The Apply confirmation is invalidated when its displayed subject is refreshed or
+changes. The inline Undo confirmation stays open while Undo availability is read
+again; if the exact last Apply really changed, it turns into a notice that keeps
+focus on Cancel Undo until you dismiss it with Cancel or Escape. That returns
+focus to Undo Apply (to the Undo section while Undo is unavailable), keeps the
+disclosure expanded and leaves the panel open. Return to the current result and
+confirm again; no extra per-file acknowledgement is required.
 
 In expanded rehearsal history, Tab reaches Open, checkboxes and Discard;
 Space toggles a checkbox and Enter activates a button. Discard confirmation starts

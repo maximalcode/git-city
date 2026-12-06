@@ -18,16 +18,85 @@ renaming or removing one of those breaks the listing; update the list in that sc
 PR. The Linux release leg runs `appstreamcli validate-tree` on the extracted AppImage, the same
 check the catalog fails an app on.
 
-## v0.9.2 preparation
+## v0.10.0 preparation
 
-This preparation tracks [#187](https://github.com/maximalcode/git-city/issues/187). It includes
-the watcher fix from [#186](https://github.com/maximalcode/git-city/pull/186), which fixed
-[#185](https://github.com/maximalcode/git-city/issues/185): a transient top-level
-`.git/index.lock` created during a background status read was treated as a refs change and could
-start an endless repository refresh loop. Temporary lock-file events in the top-level Git
-directory are now ignored while real `HEAD`, index, refs and worktree changes still refresh the UI.
-The version metadata is prepared here;
-publishing and tagging happen only after the release is promoted to `main`.
+This preparation tracks [#272](https://github.com/maximalcode/git-city/issues/272). The version
+metadata is prepared here; publishing and tagging happen only after the release is promoted to
+`main`. v0.10.0 is the first release on Electron 45 and the first that ships git-rehearse v1.4.0.
+
+The GitHub Release is published with auto-generated notes. Put this above them — it is what a
+user upgrading from v0.9.2 needs to know before the PR list:
+
+**Needs attention**
+
+- **macOS 13 (Ventura) or later is required.** The move to Electron 45
+  ([#253](https://github.com/maximalcode/git-city/issues/253)) drops macOS 11 and 12; v0.9.2 is
+  the last release that runs there.
+- **Farm mode is removed** ([#156](https://github.com/maximalcode/git-city/issues/156)). Git City
+  opens only the city; a saved Farm preference falls back to it, and the `V` shortcut and the view
+  picker are gone.
+
+**New**
+
+- **Rehearse review** ([#201](https://github.com/maximalcode/git-city/pull/201)): inspect a
+  rehearsal's frozen Changes, Before and After before applying, and Apply is bound to the result
+  you confirmed.
+- **Machines without GPU acceleration** (VMs, Remote Desktop, blocklisted drivers) get a cheap
+  scene: it draws on change, without shadows or effects, and ambient motion stands still, so git
+  is no longer starved of CPU ([#268](https://github.com/maximalcode/git-city/issues/268)).
+
+**Behaviour changes**
+
+- A file path that leaves the repository, including through a symlink that points outside or
+  nowhere, is refused in conflict resolution, image previews, untracked diffs and open-in-editor
+  ([#257](https://github.com/maximalcode/git-city/pull/257)).
+- Names that start with `-` are refused in direct git operations instead of being read by git as
+  an option ([#234](https://github.com/maximalcode/git-city/pull/234)).
+- If an operation finishes after you switched to another repository, its error is shown as a
+  toast naming the repository it ran in, not in the one now open
+  ([#256](https://github.com/maximalcode/git-city/pull/256)).
+- A failed object read aborts the Rehearse review with an error instead of showing the file as
+  missing ([#261](https://github.com/maximalcode/git-city/pull/261)).
+- Read-only `git-rehearse` calls give up after 120 seconds instead of holding the write queue;
+  Apply, Undo, Recover and Discard have no limit on purpose
+  ([#247](https://github.com/maximalcode/git-city/pull/247)).
+- With a broken `git-rehearse` and no recovery journal, ordinary git writes now proceed instead
+  of being refused ([#238](https://github.com/maximalcode/git-city/pull/238)).
+- The folder picker starts in the folder of the previous pick for the session; Electron 43 and
+  later would otherwise open Downloads every time.
+- Links opened from the app are limited to `http` and `https`
+  ([#216](https://github.com/maximalcode/git-city/pull/216)).
+
+**Fixes and speed**
+
+- Roof gear stays on the roof across colour and timeline changes
+  ([#219](https://github.com/maximalcode/git-city/pull/219)); hunks and the live diff refresh when
+  the working tree changes ([#217](https://github.com/maximalcode/git-city/pull/217)); refresh
+  answers for a repository that is no longer open are dropped
+  ([#233](https://github.com/maximalcode/git-city/pull/233)); the interactive rebase todo lives in
+  a private temp directory ([#236](https://github.com/maximalcode/git-city/pull/236)); the
+  rehearsal and repository locks are taken in one order
+  ([#218](https://github.com/maximalcode/git-city/pull/218)).
+- After an operation only the views it can change are reloaded
+  ([#262](https://github.com/maximalcode/git-city/pull/262)); the Rehearse review reads objects
+  through one `git cat-file --batch` process
+  ([#261](https://github.com/maximalcode/git-city/pull/261)); the recovery check no longer spawns
+  the tool when no journal exists ([#238](https://github.com/maximalcode/git-city/pull/238)).
+  None of these has a published before/after figure.
+- `simple-git` 4.x for the argv-parser advisories
+  ([#220](https://github.com/maximalcode/git-city/pull/220)).
+
+**Before tagging**
+
+- The suites for the changes in this release ran in CI only. Use the app by hand on the release
+  build first: open a repository, stage, commit, switch repositories, run a rehearsal through
+  Apply and Undo, pick a folder.
+- The README's city screenshots were captured in September 2026, before the UI changes since;
+  re-capture with `npm run media:app` or ship them knowingly.
+- Not verified anywhere: the app on Windows hardware with a GPU under Electron 45, and that
+  macOS 12 refuses the installer while macOS 13 runs it.
+- [#240](https://github.com/maximalcode/git-city/pull/240) (`actions/download-artifact` 8) only
+  runs in the `publish` job, so a tag build is its first real test.
 
 ## Cut a release
 
@@ -159,7 +228,7 @@ accepted. [`rehearse-toolchain.json`](rehearse-toolchain.json) is the source of 
 the pin: it currently records the published
 [git-rehearse v1.4.0 release](https://github.com/maximalcode/git-rehearse/releases/tag/v1.4.0),
 including its tag, source revision and exact archive names. Git City v0.9.1 and v0.9.2
-shipped with git-rehearse v1.3.0. Preparation downloads those
+shipped with git-rehearse v1.3.0; v0.10.0 is the first with v1.4.0. Preparation downloads those
 release assets and verifies each archive before extracting files, then verifies the
 executable and license. Missing assets or checksum mismatches fail the build; update
 the reviewed pin in a PR rather than bypassing checks.

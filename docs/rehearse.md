@@ -243,7 +243,9 @@ the focused control. Escape closes the panel only when focus is inside it; it
 does not stop a running preview. Focus returns to the control that opened the
 panel. Apply, Discard and first-time mode selection use modal confirmation or choice
 dialogs, where Escape cancels that dialog instead. Undo has an inline confirmation;
-Escape cancels it and returns focus to Undo Apply.
+Escape cancels it and returns focus to Undo Apply. It does not close by itself: if
+Undo availability changes while it is open, it shows that instead of the Undo button
+and waits for Cancel or Escape, so that Escape never reaches the panel.
 
 Enter submits the preview form. Space toggles checkboxes; arrow keys change the mode selector. Rehearsal completion
 focuses the textual result. File selection focuses the editor heading; refresh and

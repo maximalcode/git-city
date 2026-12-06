@@ -31,6 +31,7 @@ beforeEach(() =>
   useStore.setState({
     repoPath: '/repo',
     rehearsalBusy: false,
+    rehearsalActivity: {},
     rehearsalRouting: false,
     opInProgress: null,
     rehearsalResults: {},

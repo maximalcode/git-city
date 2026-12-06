@@ -7,6 +7,7 @@ import type {
 } from '../../shared/types'
 import type { GitCityState } from './store'
 import { bridge, cleanError } from './lib/bridge'
+import { markRehearsal, rehearsalBusyIn } from './rehearsalActivity'
 
 export function rememberRehearsal(repo: string, id: string): void {
   try {
@@ -72,7 +73,7 @@ export const createRehearsalManagement: StateCreator<
         set((state) => ({
           rehearsalInventories: { ...state.rehearsalInventories, [repo]: inventory }
         }))
-        if (select && !get().rehearsalBusy && !get().rehearsalRequest) {
+        if (select && !rehearsalBusyIn(get(), repo) && !get().rehearsalRequest) {
           const result = get().rehearsalResults[repo]
           const id = result?.kind === 'report' ? result.report.id : remembered(inventory.repository)
           const entry = inventory.entries.find((entry) => entry.id === id) ?? inventory.entries[0]
@@ -110,11 +111,11 @@ export const createRehearsalManagement: StateCreator<
     },
     selectRehearsal: async (repo, entry, isCurrent = () => true) => {
       const api = bridge()
-      if (!api || get().rehearsalBusy) return
-      get().clearRehearsalComparison()
+      if (!api || rehearsalBusyIn(get(), repo)) return
+      // the comparison on screen is the open repository's, not repo's (#255)
+      if (repo === get().repoPath) get().clearRehearsalComparison()
       rememberRehearsal(entry.origin_worktree, entry.id)
-      set((state) => ({
-        rehearsalBusy: true,
+      markRehearsal(set, repo, { busy: true }, (state) => ({
         rehearsalCurrent: { ...state.rehearsalCurrent, [repo]: entry.id }
       }))
       try {
@@ -131,7 +132,11 @@ export const createRehearsalManagement: StateCreator<
               ...state.rehearsalResults,
               [repo]: reconcileRehearsal(result, state.rehearsalResults[repo])
             },
-            rehearsalRequest: null
+            // a request made in another repository meanwhile is not this one's to drop
+            rehearsalRequest:
+              state.rehearsalRequest && state.rehearsalRequest.repo !== repo
+                ? state.rehearsalRequest
+                : null
           }
         })
       } catch (error) {
@@ -143,13 +148,13 @@ export const createRehearsalManagement: StateCreator<
           }
         }))
       } finally {
-        set({ rehearsalBusy: false })
+        markRehearsal(set, repo, { busy: false })
       }
     },
     discardRehearsals: async (repo, entries) => {
       const api = bridge()
-      if (!api || get().rehearsalBusy) return
-      set({ rehearsalBusy: true })
+      if (!api || rehearsalBusyIn(get(), repo)) return
+      markRehearsal(set, repo, { busy: true })
       try {
         const result = await api.rehearsalDiscard(repo, entries)
         for (const entry of entries)
@@ -176,7 +181,7 @@ export const createRehearsalManagement: StateCreator<
           }
         }))
       } finally {
-        set({ rehearsalBusy: false })
+        markRehearsal(set, repo, { busy: false })
         await get()
           .loadRehearsals(repo)
           .catch(() => undefined)

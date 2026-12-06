@@ -95,7 +95,7 @@ const api: GitCityApi = {
   fetch: (repoPath) => ipcRenderer.invoke('git-city:fetch', repoPath),
   pull: (repoPath) => ipcRenderer.invoke('git-city:pull', repoPath),
   push: (repoPath, setUpstream) => ipcRenderer.invoke('git-city:push', repoPath, setUpstream),
-  cancelOp: () => ipcRenderer.invoke('git-city:cancel-op'),
+  cancelOp: (repoPath) => ipcRenderer.invoke('git-city:cancel-op', repoPath),
 
   // --- branches ---
   branches: (repoPath) => ipcRenderer.invoke('git-city:branches', repoPath),

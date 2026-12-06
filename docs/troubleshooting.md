@@ -186,6 +186,11 @@ actions and Discard have no time limit, because ending one part-way could leave
 the repository needing manual recovery. If one of those never finishes, restart
 Git City and follow the recovery status it reports for the repository.
 
+If the Rehearse panel says it is waiting for the current operation in one
+repository but not in another, a rehearsal call started in the first one has not
+finished yet. Each repository is busy only with its own calls; the panel of
+another repository names where a rehearsal is running.
+
 Modes are stored in `rehearsal-modes.json` under Electron's app user-data directory.
 If that file is corrupt or from an incompatible version, preserve it before
 repairing the installation; the app will not overwrite it with defaults.

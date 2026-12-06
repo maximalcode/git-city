@@ -304,7 +304,7 @@ export function registerOpsIpc(): void {
   syncOp('push', (repo, onP, setUpstream: boolean | undefined) =>
     pushRemote(repo, setUpstream ?? false, onP)
   )
-  ipcMain.handle('git-city:cancel-op', () => cancelCurrentOp())
+  ipcMain.handle('git-city:cancel-op', (_event, repoPath: string) => cancelCurrentOp(repoPath))
 
   // --- branches ---
   mutating('branch-switch', (repo, name: string) => switchBranch(repo, name))

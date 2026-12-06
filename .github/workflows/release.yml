@@ -134,6 +134,18 @@ jobs:
       - name: Packaged application and upgrade smoke (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/smoke-package.mjs "${{ matrix.executable }}"
+      # The same check the AppImage catalog runs (code/appdir-lint.sh): an
+      # '*appdata.xml' under usr/share/metainfo, and validate-tree with no
+      # errors, which the catalog treats as fatal (#266).
+      - name: AppImage AppStream metadata
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends appstream >/dev/null
+          appimage=$(realpath dist/*.AppImage)
+          cd "$RUNNER_TEMP"
+          "$appimage" --appimage-extract >/dev/null
+          ls squashfs-root/usr/share/metainfo/*appdata.xml
+          appstreamcli validate-tree squashfs-root
       - name: Packaged application and upgrade smoke
         if: runner.os != 'Linux'
         run: node scripts/smoke-package.mjs "${{ matrix.executable }}"

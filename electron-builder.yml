@@ -12,7 +12,7 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!{README.md,.gitignore}'
   - '!dist/*'
-afterPack: ./scripts/bundle-rehearse.js
+afterPack: ./scripts/after-pack.js
 asar: true
 npmRebuild: false
 win:

@@ -9,7 +9,7 @@ import { isAppUrl, isExternalWebUrl } from './appUrl'
 // CI slowdown investigation. Reverted before the PR leaves draft.
 const experiment253 = (process.env['GIT_CITY_EXPERIMENT_253'] ?? '').split(',').filter(Boolean)
 for (const flag of experiment253) {
-  if (flag === 'noscene') continue
+  if (flag.startsWith('scene:')) continue
   const [name, value] = flag.split('=')
   if (value === undefined) app.commandLine.appendSwitch(name)
   else app.commandLine.appendSwitch(name, value)
@@ -71,7 +71,16 @@ function createWindow(): void {
   } else {
     void win.loadFile(
       indexFile,
-      experiment253.includes('noscene') ? { query: { exp253: 'noscene' } } : undefined
+      experiment253.some((f) => f.startsWith('scene:'))
+        ? {
+            query: {
+              exp253: experiment253
+                .filter((f) => f.startsWith('scene:'))
+                .map((f) => f.slice(6))
+                .join(',')
+            }
+          }
+        : undefined
     )
   }
 }

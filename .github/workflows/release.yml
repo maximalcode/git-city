@@ -126,6 +126,7 @@ jobs:
         env:
           E35_DIR: ${{ runner.temp }}/e35
           DEV_REHEARSE_BIN: build/rehearse/win32-x64/git-rehearse.exe
+          EXP_VARIANTS: e45-default,e45-demand,e45-cap10,e45-noeffects,e45-cap10-noeffects,e35-unpackaged
         run: node scripts/experiment-253.mjs "${{ matrix.executable }}"
       - name: 'experiment #253: keep measurements'
         if: always()

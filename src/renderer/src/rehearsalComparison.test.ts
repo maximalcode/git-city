@@ -39,6 +39,7 @@ beforeEach(() => {
   useStore.setState({
     repoPath: '/repo',
     rehearsalBusy: false,
+    rehearsalActivity: {},
     rehearsalResults: { '/repo': { kind: 'report', report } }
   })
 })

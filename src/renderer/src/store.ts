@@ -7,6 +7,12 @@ import {
   type RehearsalManagementState
 } from './rehearsalManagement'
 import { create } from 'zustand'
+import {
+  markRehearsal,
+  rehearsalActivityView,
+  rehearsalBusyIn,
+  type RehearsalActivityMap
+} from './rehearsalActivity'
 import type {
   RehearsalMode,
   RehearsalModeSetting,
@@ -263,6 +269,34 @@ const REPO_STATE_RESET: Partial<GitCityState> = {
   commitDetailHash: null
 }
 
+/**
+ * The fields that change whenever the repository on screen does: the path, a
+ * new visit, and the rehearsal flags as `path` sees them — its own still-running
+ * call shows as busy again, another repository's no longer does (#255).
+ */
+function enterRepo(
+  s: Pick<GitCityState, 'repoVisit' | 'rehearsalActivity'>,
+  path: string | null
+): Partial<GitCityState> {
+  return {
+    repoPath: path,
+    repoVisit: s.repoVisit + 1,
+    ...rehearsalActivityView(s.rehearsalActivity, path)
+  }
+}
+
+/**
+ * Capture the repository visit open now; the returned check says whether it is
+ * still the one on screen. Path equality alone cannot tell A from A reopened
+ * after a detour through B, so a late answer for the first visit landed in the
+ * second and cleared a spinner it had started (#255). The path is compared too,
+ * so a test that swaps `repoPath` directly still reads as a switch.
+ */
+export function sameVisit(get: () => Pick<GitCityState, 'repoPath' | 'repoVisit'>): () => boolean {
+  const { repoPath, repoVisit } = get()
+  return () => get().repoPath === repoPath && get().repoVisit === repoVisit
+}
+
 /** Cheap fingerprint so identical statuses (editor atomic-save churn) don't re-render.
  *  Must cover every field the HUD renders: omitting one (e.g. upstream) makes ops whose
  *  only effect is that field (publish) invisible to refreshStatus. Exported for tests. */
@@ -360,11 +394,15 @@ export interface GitCityState extends RehearsalManagementState, RehearsalCompari
   applyRehearsal(request: RehearsalApplyRequest): Promise<void>
   recoverRehearsal(id: string, action: 'complete' | 'rollback'): Promise<void>
   rehearsalOpen: boolean
+  /** per repository: what its rehearsal calls are doing (#255) — see rehearsalActivity.ts */
+  rehearsalActivity: RehearsalActivityMap
+  /** the repository on screen has a rehearsal call running — a view of `rehearsalActivity` */
   rehearsalBusy: boolean
   rehearsalResults: Record<string, RehearsalResult>
   rehearsalModeSetting: RehearsalModeSetting | null
   rehearsalModeError: string | null
   refreshRehearsalMode(choice?: RehearsalMode): Promise<void>
+  /** the repository on screen is asking its rehearsal mode — a view of `rehearsalActivity` */
   rehearsalRouting: boolean
   routeRehearsal(action: RehearsalAction, target: string, plan?: RehearsalPlan): Promise<boolean>
   rehearsalConfigured: boolean
@@ -381,6 +419,12 @@ export interface GitCityState extends RehearsalManagementState, RehearsalCompari
 
   // --- live repo state ---
   repoPath: string | null
+  /**
+   * Bumped every time `repoPath` is set, opened or left. The path alone cannot
+   * tell A from A reopened after a detour through B, so a late answer for the
+   * first visit would land in the second (#255). See `sameVisit`.
+   */
+  repoVisit: number
   workingStatus: WorkingStatus | null
   branches: BranchInfo[]
   stashes: StashEntry[]
@@ -597,16 +641,17 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   },
   saveRehearsalConflict: async (identity, path, revision, text) => {
     const api = bridge()
-    if (!api || get().rehearsalBusy)
+    const repo = get().repoPath ?? identity.origin_worktree
+    if (!api || rehearsalBusyIn(get(), repo))
       return { ok: false, message: 'Rehearsal is busy or unavailable.' }
     get().clearRehearsalComparison()
-    set({ rehearsalBusy: true })
+    markRehearsal(set, repo, { busy: true })
     try {
       await api.rehearsalConflictSave(identity, path, revision, text)
     } catch (error) {
       return { ok: false, message: cleanError(error) }
     } finally {
-      set({ rehearsalBusy: false })
+      markRehearsal(set, repo, { busy: false })
     }
     const refreshed = await get().refreshRehearsal(identity)
     return {
@@ -619,9 +664,14 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   },
   refreshRehearsal: async (identity, resume = false) => {
     const api = bridge()
-    if (!api || get().rehearsalBusy) return
+    const repo = get().repoPath ?? identity.origin_worktree
+    if (!api || rehearsalBusyIn(get(), repo)) return
     get().clearRehearsalComparison()
-    set({ rehearsalBusy: true, rehearsalExecutionRepo: resume ? identity.origin_worktree : null })
+    markRehearsal(
+      set,
+      repo,
+      resume ? { busy: true, execution: identity.origin_worktree } : { busy: true }
+    )
     try {
       const result = await (resume ? api.rehearsalContinue(identity) : api.rehearsalShow(identity))
       if (result.kind === 'report')
@@ -648,7 +698,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     } catch (error) {
       return { kind: 'error', message: cleanError(error) }
     } finally {
-      set({ rehearsalBusy: false, rehearsalExecutionRepo: null })
+      markRehearsal(set, repo, { busy: false, execution: null })
       await get()
         .loadRehearsals(get().repoPath ?? identity.origin_worktree, resume)
         .catch(() => undefined)
@@ -657,9 +707,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   undoRehearsal: async (identity) => {
     const api = bridge()
     const repo = get().repoPath
-    if (!api || !repo || get().rehearsalBusy) return
+    if (!api || !repo || rehearsalBusyIn(get(), repo)) return
     get().clearRehearsalComparison()
-    set({ rehearsalBusy: true })
+    markRehearsal(set, repo, { busy: true })
     let result: RehearsalUndoResult
     try {
       result = await api.rehearsalUndo(repo, identity)
@@ -670,8 +720,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
         recovery: await readRehearsalRecovery(api, repo)
       }
     }
-    set((state) => ({
-      rehearsalBusy: false,
+    markRehearsal(set, repo, { busy: false }, (state) => ({
       rehearsalRecovery: { ...state.rehearsalRecovery, [repo]: result.recovery }
     }))
     if (get().repoPath === repo) {
@@ -688,7 +737,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     if (
       !api ||
       !repo ||
-      get().rehearsalBusy ||
+      rehearsalBusyIn(get(), repo) ||
       get().rehearsalApplications[repo]?.[report.id] ||
       !reviewRevision ||
       !expectedResultRevision ||
@@ -707,7 +756,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
       return
     }
     get().clearRehearsalComparison()
-    set({ rehearsalBusy: true })
+    markRehearsal(set, repo, { busy: true })
     let result: RehearsalApplyResult
     try {
       result = await api.rehearsalApply(request)
@@ -719,8 +768,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
         recovery
       }
     }
-    set((state) => ({
-      rehearsalBusy: false,
+    markRehearsal(set, repo, { busy: false }, (state) => ({
       rehearsalApplications: {
         ...state.rehearsalApplications,
         [repo]: { ...state.rehearsalApplications[repo], [report.id]: result }
@@ -735,9 +783,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   recoverRehearsal: async (id, action) => {
     const api = bridge()
     const repo = get().repoPath
-    if (!api || !repo || get().rehearsalBusy) return
+    if (!api || !repo || rehearsalBusyIn(get(), repo)) return
     get().clearRehearsalComparison()
-    set({ rehearsalBusy: true })
+    markRehearsal(set, repo, { busy: true })
     try {
       const recovery = await api.rehearsalRecover(repo, id, action)
       set((state) => ({ rehearsalRecovery: { ...state.rehearsalRecovery, [repo]: recovery } }))
@@ -745,7 +793,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
       const recovery = await readRehearsalRecovery(api, repo)
       set((state) => ({ rehearsalRecovery: { ...state.rehearsalRecovery, [repo]: recovery } }))
     } finally {
-      set({ rehearsalBusy: false })
+      markRehearsal(set, repo, { busy: false })
     }
     if (get().repoPath === repo) {
       await get().resync()
@@ -754,6 +802,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     }
   },
   rehearsalOpen: false,
+  rehearsalActivity: {},
   rehearsalBusy: false,
   rehearsalResults: {},
   rehearsalModeSetting: null,
@@ -776,7 +825,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     const repo = get().repoPath
     if (!api?.rehearsalMode || !repo) return false
     if (get().rehearsalRouting || get().rehearsalBusy || get().opInProgress) return true
-    set({ rehearsalRouting: true })
+    markRehearsal(set, repo, { routing: true })
     try {
       const setting = await api.rehearsalMode(repo, legacyRehearsalRepos)
       if (get().repoPath !== repo) return true
@@ -790,7 +839,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
       if (get().repoPath === repo) set({ rehearsalModeError: cleanError(error) })
       return true
     } finally {
-      set({ rehearsalRouting: false })
+      markRehearsal(set, repo, { routing: false })
     }
   },
   rehearsalConfigured: false,
@@ -815,9 +864,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   rehearse: async (action, target, plan) => {
     const api = bridge()
     const repo = get().repoPath
-    if (!api || !repo || get().rehearsalBusy) return
+    if (!api || !repo || rehearsalBusyIn(get(), repo)) return
     get().clearRehearsalComparison()
-    set({ rehearsalBusy: true, rehearsalExecutionRepo: repo })
+    markRehearsal(set, repo, { busy: true, execution: repo })
     let result: RehearsalResult
     try {
       result =
@@ -829,11 +878,10 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     } catch (error) {
       result = { kind: 'error', message: cleanError(error) }
     }
-    // Keep ownership even if the user switched repositories while the CLI ran.
-    set((state) => ({
-      rehearsalBusy: false,
+    // Keep ownership even if the user switched repositories while the CLI ran:
+    // the result, and the busy state it ends, are this repository's (#255).
+    markRehearsal(set, repo, { busy: false, execution: null }, (state) => ({
       rehearsalResults: { ...state.rehearsalResults, [repo]: result },
-      rehearsalExecutionRepo: null,
       rehearsalCurrent:
         result.kind === 'report'
           ? { ...state.rehearsalCurrent, [repo]: result.report.id }
@@ -862,6 +910,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   searchOpen: false,
 
   repoPath: null,
+  repoVisit: 0,
   workingStatus: null,
   branches: [],
   stashes: [],
@@ -1123,9 +1172,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     lastFingerprint = ''
     set({
       ...REPO_STATE_RESET,
+      ...enterRepo(get(), null),
       screen: 'welcome',
-      analysis: null,
-      repoPath: null
+      analysis: null
     })
   },
 
@@ -1135,11 +1184,13 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     const api = bridge()
     const { repoPath } = get()
     if (!api || !repoPath) return
+    const stillHere = sameVisit(get)
     try {
       const status = await api.status(repoPath)
       // Another repository was opened while this one was being read: its
-      // answer, and its fingerprint, belong to a view that is gone (#224).
-      if (get().repoPath !== repoPath) return
+      // answer, and its fingerprint, belong to a view that is gone (#224) —
+      // and so does one for an earlier visit of this same repository (#255).
+      if (!stillHere()) return
       const fp = statusFingerprint(status)
       if (get().statusError !== null) set({ statusError: null })
       if (fp === lastFingerprint) return
@@ -1150,7 +1201,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
       // Swallowed entirely before, so a corrupt index or a repo folder that
       // went away mid-session left the Changes panel showing "Staged (0) /
       // Changes (0)" with a blank list — which reads as a clean tree (#26).
-      if (get().repoPath === repoPath) set({ statusError: cleanError(err) })
+      if (stillHere()) set({ statusError: cleanError(err) })
     }
   },
 
@@ -1175,7 +1226,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     // A slow gh call from the previous repository could otherwise land in the
     // new one's panel, offering "Check out" for a PR number that doesn't exist
     // there (#29).
-    const stillHere = (): boolean => get().repoPath === repoPath
+    const stillHere = sameVisit(get)
     try {
       const auth = await api.hostStatus(repoPath)
       if (!stillHere()) return
@@ -1226,7 +1277,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     const { repoPath } = get()
     if (!api || !repoPath) return
     set({ reviewLoading: true, prPanelOpen: false })
-    const stillHere = (): boolean => get().repoPath === repoPath
+    const stillHere = sameVisit(get)
     try {
       const res = await api.pullRequestFiles(repoPath, number)
       if (!stillHere()) return
@@ -1320,6 +1371,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     const api = bridge()
     const { repoPath } = get()
     if (!api || !repoPath) return
+    const stillHere = sameVisit(get)
     // Decided up front, and from the timeline alone.
     //
     // isLiveState() also compares the working tree's headHash against the newest
@@ -1347,8 +1399,8 @@ export const useStore = create<GitCityState>((set, get, api) => ({
       // invisible to it.
       const analysis = await api.analyzeRepo(repoPath)
       // a late replay of the repository that was open before must not
-      // replace the city of the one open now (#224)
-      if (get().repoPath !== repoPath) return
+      // replace the city of the one open now (#224), nor of this one reopened (#255)
+      if (!stillHere()) return
       set({
         analysis,
         // watching the latest state (or nowhere in particular) → stay at the tip
@@ -1358,11 +1410,11 @@ export const useStore = create<GitCityState>((set, get, api) => ({
             : snapshotAtCommit(analysis, viewingCommit)
       })
     } catch (err) {
-      if (get().repoPath === repoPath) set({ opError: { message: cleanError(err) } })
+      if (stillHere()) set({ opError: { message: cleanError(err) } })
     } finally {
       // The repository reset clears this flag on a switch, so a late finish
       // here would only clear the next repository's own reanalysis (#229).
-      if (get().repoPath === repoPath) set({ reanalyzing: false })
+      if (stillHere()) set({ reanalyzing: false })
     }
   },
 
@@ -1432,7 +1484,10 @@ export const useStore = create<GitCityState>((set, get, api) => ({
       effect: 'push'
     }),
   cancelOp: async () => {
-    await bridge()?.cancelOp()
+    // Cancel is pressed in the repository on screen, and only its op may stop:
+    // another repository's push can still be finishing in the background (#255).
+    const { repoPath } = get()
+    if (repoPath) await bridge()?.cancelOp(repoPath)
   },
   switchBranch: (name) =>
     runOp(set, get, 'switchBranch', `Switching to ${name}…`, (run, repo) => run(repo, name), {
@@ -1685,9 +1740,10 @@ async function resync(
   // read before the status await: asked afterwards, a resync for the
   // repository just left reloaded every view of the one just opened (#229)
   const { repoPath } = get()
+  const stillHere = sameVisit(get)
   if (views.includes('status')) await get().refreshStatus()
   const api = bridge()
-  if (!api || !repoPath || get().repoPath !== repoPath) return
+  if (!api || !repoPath || !stillHere()) return
   await Promise.all(
     views
       .filter((v): v is keyof typeof REPO_VIEWS => v !== 'status')
@@ -1695,7 +1751,7 @@ async function resync(
         try {
           const value = await REPO_VIEWS[view](api, repoPath)
           // dropped if another repository was opened meanwhile (#224)
-          if (get().repoPath === repoPath) set({ [view]: value } as Partial<GitCityState>)
+          if (stillHere()) set({ [view]: value } as Partial<GitCityState>)
         } catch {
           /* see above: a view that won't load is not worth a toast */
         }
@@ -1742,7 +1798,8 @@ async function runOp<K extends OpName>(
   // Another repository may be opened while the op runs (a slow push). What the
   // op leaves behind belongs to the one it ran in, so from then on it writes
   // nothing — except a failure, reported under that repository's name (#229).
-  const stillHere = (): boolean => get().repoPath === repoPath
+  // A → B → A counts as a switch too: the visit, not the path, owns the op (#255).
+  const stillHere = sameVisit(get)
   set({ opInProgress: { label, cancellable: opts.cancellable === true }, opError: null })
   let result: OpResult
   try {
@@ -1847,9 +1904,9 @@ async function loadRepo(
     saveRecent(recent)
     set({
       ...REPO_STATE_RESET,
+      ...enterRepo(get(), path),
       recentRepos: recent,
       analysis,
-      repoPath: path,
       rehearsalModeSetting: null,
       rehearsalModeError: null,
       snapshotIndex: Math.max(0, analysis.snapshots.length - 1),

@@ -13,10 +13,18 @@ import { failFromError, ok } from './result'
  * NOTE deliberately absent: force push. No flag, no code path.
  */
 
-let currentOp: AbortController | null = null
+/**
+ * The running remote op of each repository, keyed by the path it was started
+ * with. One slot for the whole app used to hold whichever op started last, so
+ * Cancel pressed for one repository could abort another repository's push that
+ * was still finishing in the background (#255). Within one repository the
+ * per-repo write lock (`withRepositoryWrite`) keeps it to one op at a time.
+ */
+const running = new Map<string, AbortController>()
 
-export function cancelCurrentOp(): void {
-  currentOp?.abort()
+/** Abort the remote op running in `repoPath`, and only that one. */
+export function cancelCurrentOp(repoPath: string): void {
+  running.get(repoPath)?.abort()
 }
 
 function makeGit(
@@ -42,7 +50,7 @@ async function remoteOp(
   fn: (git: SimpleGit) => Promise<unknown>
 ): Promise<OpResult> {
   const controller = new AbortController()
-  currentOp = controller
+  running.set(repoPath, controller)
   try {
     await fn(makeGit(repoPath, phase, onProgress, controller))
     return ok()
@@ -52,7 +60,7 @@ async function remoteOp(
     }
     return failFromError(err)
   } finally {
-    if (currentOp === controller) currentOp = null
+    if (running.get(repoPath) === controller) running.delete(repoPath)
   }
 }
 

@@ -131,6 +131,15 @@ jobs:
           if-no-files-found: ignore
       # Explicit targets override the dual-architecture local macOS default.
       - run: npx electron-builder --${{ matrix.build }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never
+      # A dynamically linked runtime is the legacy one that needs libfuse2 on
+      # the user's system; the static runtime has no program interpreter (#265).
+      - name: AppImage uses the static runtime
+        if: runner.os == 'Linux'
+        run: |
+          if readelf -lW dist/*.AppImage | grep -q 'Requesting program interpreter'; then
+            echo "::error::the AppImage runtime is dynamically linked (legacy FUSE2 runtime)"
+            exit 1
+          fi
       - name: Packaged application and upgrade smoke (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/smoke-package.mjs "${{ matrix.executable }}"

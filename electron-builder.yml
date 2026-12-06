@@ -46,9 +46,15 @@ linux:
   # fpm requires a maintainer for the .deb; the noreply alias keeps the
   # package metadata as pseudonymous as the commit history
   maintainer: maximalcode <213183497+maximalcode@users.noreply.github.com>
-  # AppImage runs on any distro with no install step; deb covers the apt
-  # family. rpm/snap/flatpak deliberately left out until someone asks (#64).
+  # AppImage needs no install step; deb covers the apt family.
+  # rpm/snap/flatpak deliberately left out until someone asks (#64).
   target:
     - AppImage
     - deb
   artifactName: ${name}-${version}-${arch}.${ext}
+# The static AppImage runtime, which does not need libfuse2 on the user's
+# system (#265). electron-builder 26 still defaults to the legacy FUSE2
+# runtime ("0.0.0"); the static one becomes the default in 27, and this
+# entry can go then.
+toolsets:
+  appimage: '1.0.3'

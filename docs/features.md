@@ -142,6 +142,13 @@ layout. Reduce motion skips the intro orbit, stills the wind, and parks traffic
 where they stand. The panel also re-shows the first-run guide, clears recent
 repositories and resets all preferences.
 
+**Runs without a GPU, too.** When WebGL falls back to a software rasterizer (VMs,
+Remote Desktop, CI runners, blocklisted drivers), the scene draws only when
+something changes, drops shadows and post-processing, and holds ambient motion
+still, so git commands keep the CPU. Machines with GPU acceleration look and
+move exactly as before. See
+[troubleshooting](troubleshooting.md#the-city-looks-plainer-and-stands-still-no-gpu-acceleration).
+
 **Update check.** On launch the app asks GitHub Releases whether a newer version
 exists, and shows a quiet banner if so. No token, no background download, no
 telemetry. There is a manual check in Settings.

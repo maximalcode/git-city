@@ -41,6 +41,14 @@ const drawsOver = async (page: Page, ms: number): Promise<number> => {
   return (await draws(page)) - before
 }
 
+/** draw calls made while `act` runs and for `ms` after it */
+const drawsDuring = async (page: Page, act: () => Promise<void>, ms: number): Promise<number> => {
+  const before = await draws(page)
+  await act()
+  await page.waitForTimeout(ms)
+  return (await draws(page)) - before
+}
+
 /** the r3f camera position via the DEV probe CameraRig exposes, or null */
 const camPos = (page: Page): Promise<[number, number, number] | null> =>
   page.evaluate(() => {
@@ -146,8 +154,19 @@ test('saved Farm preference opens the city and theme changes keep the camera wor
   await expect(page.locator('.palette')).toContainText('No matching command')
   await page.keyboard.press('Escape')
 
+  // On a software WebGL renderer (headless Chromium usually is one) the scene
+  // draws on demand rather than every frame (#268), so "the loop is alive" means
+  // "a change draws" there and "it draws at rest" on a GPU.
+  await expect(page.locator('.city-root')).toHaveAttribute(
+    'data-render-mode',
+    /^(software|hardware)$/
+  )
+  const software =
+    (await page.locator('.city-root').getAttribute('data-render-mode')) === 'software'
+
   // the render loop is alive at rest
-  await expect.poll(() => drawsOver(page, 500), { timeout: 30_000 }).toBeGreaterThan(0)
+  if (!software)
+    await expect.poll(() => drawsOver(page, 500), { timeout: 30_000 }).toBeGreaterThan(0)
 
   // Cancel the intro auto-orbit up front with a real interaction (the controls
   // are connected in city mode). Now the camera only moves in response to input,
@@ -160,14 +179,19 @@ test('saved Farm preference opens the city and theme changes keep the camera wor
   // mutate the EffectComposer child set and stall the loop
   const themes = ['realistic-day', 'realistic-night', 'neon', 'golden-hour', 'midnight-ink']
   for (const t of themes) {
-    await setTheme(page, t)
-    await page.waitForTimeout(450)
+    const drawn = await drawsDuring(page, () => setTheme(page, t), 450)
+    if (software) expect(drawn, `switching to ${t} must draw on demand`).toBeGreaterThan(0)
   }
 
   // no error boundary tripped, and the loop is STILL drawing (would be 0 if frozen)
   expect(await page.locator('.scene-error').count()).toBe(0)
   await page.waitForTimeout(400)
-  await expect.poll(() => drawsOver(page, 600), { timeout: 30_000 }).toBeGreaterThan(0)
+  if (software)
+    expect(
+      await drawsDuring(page, () => dragOrbit(page), 300),
+      'a camera drag must draw on demand'
+    ).toBeGreaterThan(0)
+  else await expect.poll(() => drawsOver(page, 600), { timeout: 30_000 }).toBeGreaterThan(0)
 
   expect(await rigDisposes(page), 'theme changes must not dispose the camera controls').toBe(0)
 

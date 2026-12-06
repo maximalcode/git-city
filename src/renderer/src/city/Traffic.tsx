@@ -4,6 +4,7 @@ import { Color, InstancedMesh, Object3D } from 'three'
 import type { Snapshot } from '../../../shared/types'
 import { useStore } from '../store'
 import { getTheme, type Theme } from './themes'
+import { useSoftwareRendering } from './renderMode'
 import type { CityModel } from './cityData'
 import { buildPointGrid, nearest } from '../layout/nearest'
 import { roadY } from './roadGeometry'
@@ -173,6 +174,9 @@ function AgentLayer({
 }): React.JSX.Element | null {
   const geometry = useMemo(() => geometryFor(spec.kind), [spec.kind])
   const reduceMotion = useStore((s) => s.reduceMotion)
+  // Software WebGL (#268) draws on demand and traffic never asks for a frame:
+  // it parks completely (no bob/spin either) rather than lurching on redraws.
+  const software = useSoftwareRendering()
   const graph = model.roadGraph
   const seed = useRef(1)
   const agentScale = Math.min(1, model.citySize / 140)
@@ -287,8 +291,8 @@ function AgentLayer({
     if (!mesh || pool.length === 0) return
     // Reduce motion parks the traffic rather than deleting it: the streets keep
     // their cars, they just stop being the thing pulling your eye around.
-    const step = reduceMotion ? 0 : Math.min(dt, 0.05)
-    const t = state.clock.elapsedTime
+    const step = reduceMotion || software ? 0 : Math.min(dt, 0.05)
+    const t = software ? 0 : state.clock.elapsedTime
     const steer = 1 - Math.exp(-10 * step)
     for (let i = 0; i < pool.length; i++) {
       const a = pool[i]

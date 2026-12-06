@@ -1,5 +1,7 @@
 import { createPortal } from 'react-dom'
 import SceneEffects from '../city/SceneEffects'
+import DemandRedraw from '../city/DemandRedraw'
+import { detectRenderMode, useRenderMode } from '../city/renderMode'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Canvas } from '@react-three/fiber'
 import type {
@@ -67,6 +69,8 @@ function Comparison({
   const colorMode = useStore((s) => s.colorMode)
   const themeId = useStore((s) => s.themeId)
   const sceneHost = useRehearsalSceneHost()
+  const renderMode = useRenderMode()
+  const software = renderMode === 'software'
   const mode = getMode(viewMode)
   const theme = getTheme(themeId)
   const snapshot = useMemo(() => materializeSnapshot(data.analysis, side), [data, side])
@@ -143,13 +147,16 @@ function Comparison({
         createPortal(
           <div
             className="rehearsal-city"
+            data-render-mode={renderMode ?? undefined}
             aria-label={`${side === 0 ? 'Before' : 'After'} rehearsal city`}
           >
             <SceneBoundary>
               <Canvas
-                shadows
+                shadows={!software}
+                frameloop={software ? 'demand' : 'always'}
                 dpr={[1, 1.5]}
                 onCreated={(state) => {
+                  detectRenderMode(state)
                   state.events.enabled = true
                 }}
                 camera={{
@@ -178,7 +185,11 @@ function Comparison({
                   resolveFocus={resolveFocus}
                   selectedPath={endpointPath}
                 />
-                <SceneEffects theme={theme} useAO={theme.ao && mode.ao} size={scene.worldSize} />
+                {software ? (
+                  <DemandRedraw />
+                ) : (
+                  <SceneEffects theme={theme} useAO={theme.ao && mode.ao} size={scene.worldSize} />
+                )}
               </Canvas>
             </SceneBoundary>
           </div>,

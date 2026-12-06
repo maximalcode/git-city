@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame, type ThreeEvent } from '@react-three/fiber'
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Color, InstancedMesh, Object3D } from 'three'
 import { useStore } from '../store'
 import { getTheme } from './themes'
@@ -25,6 +25,7 @@ export default function Buildings({ model, targets, onSelectPath }: Props): Reac
   const setDiffOpen = useStore((s) => s.setDiffOpen)
   const theme = getTheme(useStore((s) => s.themeId))
   const { material, win } = useMemo(() => createBuildingMaterial(), [])
+  const invalidate = useThree((s) => s.invalidate)
 
   // passed as a prop (not JSX-created), so R3F won't dispose it for us
   useEffect(() => () => material.dispose(), [material])
@@ -56,15 +57,19 @@ export default function Buildings({ model, targets, onSelectPath }: Props): Reac
     [model]
   )
 
-  // new targets → resume animating
+  // new targets → resume animating (and, on a demand frameloop, ask for the
+  // frame that starts it: this effect can land after the frame the change drew)
   useEffect(() => {
     anim.settled = false
-  }, [targets, anim])
+    invalidate()
+  }, [targets, anim, invalidate])
 
   useFrame((_, dt) => {
     if (anim.settled) return
     const mesh = meshRef.current
     if (!mesh) return
+    // the height/colour lerp is a tween: keep a demand loop drawing until it settles
+    invalidate()
     const k = 1 - Math.exp(-Math.min(dt, 0.1) * theme.lerpSpeed)
     let maxDelta = 0
 

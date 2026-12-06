@@ -995,7 +995,8 @@ export interface GitCityApi {
   fetch(repoPath: string): Promise<OpResult>
   pull(repoPath: string): Promise<OpResult>
   push(repoPath: string, setUpstream?: boolean): Promise<OpResult>
-  cancelOp(): Promise<void>
+  /** Abort the fetch/pull/push running in `repoPath`; another repository's is left alone (#255). */
+  cancelOp(repoPath: string): Promise<void>
 
   // --- branches ---
   branches(repoPath: string): Promise<BranchInfo[]>

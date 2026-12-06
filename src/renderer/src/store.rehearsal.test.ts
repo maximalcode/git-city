@@ -8,6 +8,7 @@ afterEach(() => {
   useStore.setState({
     repoPath: null,
     rehearsalBusy: false,
+    rehearsalActivity: {},
     rehearsalOpen: false,
     rehearsalResults: {}
   })

@@ -51,6 +51,7 @@ function clear(): void {
     rehearsalCurrent: {},
     rehearsalManagementMessages: {},
     rehearsalBusy: false,
+    rehearsalActivity: {},
     rehearsalExecutionRepo: null,
     rehearsalStopping: false,
     rehearsalRequest: null

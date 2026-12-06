@@ -83,7 +83,11 @@ gpg-agent or ssh-agent and are never handled by the app.
 this app, by design. If you open another repository while one of these is still
 running, it finishes in the background: the new repository does not show its
 spinner or its result, and if it fails, the error toast names the repository it
-failed in (for example `In my-repo: …`).
+failed in (for example `In my-repo: …`). This holds when you come back to the
+first repository before the operation ends, too: its result belongs to the visit
+it was started in, not to the reopened one. **Cancel** stops only the operation of
+the repository it was pressed in; one still finishing in another repository is
+left to complete.
 
 **Branches**, including remote-tracking ones. Merge, rebase, cherry-pick,
 stashes and tags.
@@ -168,7 +172,9 @@ interactive Pick/Squash/Drop/reorder plan, and single Cherry-pick from Graph or
 commit details run in retained sandboxes. There is no separate installation.
 
 The nonmodal **Rehearse panel** keeps the city usable and names the operation,
-original checkout and target. Review changes, Saved rehearsals and Technical
+original checkout and target. A rehearsal still running keeps only the repository
+it was started in busy: another repository can be rehearsed meanwhile, and the
+first shows as working again when you return to it before the call ends. Review changes, Saved rehearsals and Technical
 details expose refs/commits, files, conflicts, unexpected content, tracked carried
 work, history/storage and execution conditions. Text warnings stay prominent.
 **Compare city** switches one scene between frozen Before/After snapshots with a

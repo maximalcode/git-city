@@ -130,10 +130,79 @@ describe('sync against a local bare origin', () => {
 
       const pending = fetchRemote(p.a.path, noop)
       while (held.length === 0) await new Promise((r) => setTimeout(r, 25))
-      cancelCurrentOp()
+      cancelCurrentOp(p.a.path)
       const res = await pending
       expect(res.ok).toBe(false)
       expect(res.message).toBe('Operation cancelled.')
+    } finally {
+      for (const res of held) res.destroy()
+      server.close()
+    }
+  }, 60_000)
+
+  it("cancelling one repository's op leaves another repository's running (#255)", async () => {
+    // Before, one slot held whichever op started last, and Cancel aborted it
+    // whatever repository it belonged to.
+    const held: ServerResponse[] = []
+    const server = createServer((_req, res) => {
+      held.push(res)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const { port } = server.address() as AddressInfo
+      const a = pair()
+      const b = pair()
+      a.a.git('remote', 'set-url', 'origin', `http://127.0.0.1:${port}/a.git`)
+      b.a.git('remote', 'set-url', 'origin', `http://127.0.0.1:${port}/b.git`)
+
+      const pendingA = fetchRemote(a.a.path, noop)
+      while (held.length === 0) await new Promise((r) => setTimeout(r, 25))
+      let bSettled = false
+      const pendingB = fetchRemote(b.a.path, noop).finally(() => {
+        bSettled = true
+      })
+      while (held.length < 2) await new Promise((r) => setTimeout(r, 25))
+
+      // B started last, so it held the single slot before: cancelling A
+      // aborted B and left A hanging.
+      cancelCurrentOp(a.a.path)
+      expect((await pendingA).message).toBe('Operation cancelled.')
+      await new Promise((r) => setTimeout(r, 300))
+      expect(bSettled).toBe(false)
+
+      cancelCurrentOp(b.a.path)
+      expect((await pendingB).message).toBe('Operation cancelled.')
+    } finally {
+      for (const res of held) res.destroy()
+      server.close()
+    }
+  }, 60_000)
+
+  it('cancel for a repository with nothing running aborts nothing elsewhere (#255)', async () => {
+    const held: ServerResponse[] = []
+    const server = createServer((_req, res) => {
+      held.push(res)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const { port } = server.address() as AddressInfo
+      const a = pair()
+      const b = pair()
+      a.a.git('remote', 'set-url', 'origin', `http://127.0.0.1:${port}/a.git`)
+
+      let settled = false
+      const pendingA = fetchRemote(a.a.path, noop).finally(() => {
+        settled = true
+      })
+      while (held.length === 0) await new Promise((r) => setTimeout(r, 25))
+      // Cancel pressed in B before B's own fetch reached git: A's was the
+      // only op running, and the single slot used to hand it over.
+      cancelCurrentOp(b.a.path)
+      await new Promise((r) => setTimeout(r, 300))
+      expect(settled).toBe(false)
+
+      cancelCurrentOp(a.a.path)
+      expect((await pendingA).message).toBe('Operation cancelled.')
     } finally {
       for (const res of held) res.destroy()
       server.close()

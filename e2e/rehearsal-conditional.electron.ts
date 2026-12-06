@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron, type TestInfo } from '@playwright/test'
+import { appWindow } from './electron-window'
 import { execFileSync } from 'child_process'
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -232,7 +233,7 @@ for (const mutation of ['result', 'carried'] as const) {
     let changedOid: string | undefined
     let failed = false
     try {
-      const page = await app.firstWindow()
+      const page = await appWindow(app)
       const sessionData = await app.evaluate(({ app }) => app.getPath('sessionData'))
       const [sessionDataPath, toolCachePath] = await Promise.all([
         realpath(sessionData),

@@ -1,5 +1,6 @@
 import { reviewedApplyRequest } from './rehearsal-review-assertions'
 import { test, expect, _electron as electron } from '@playwright/test'
+import { appWindow } from './electron-window'
 import { execFileSync } from 'child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -40,10 +41,7 @@ test('parallel worktree previews preserve origins and stale Apply keeps the revi
     }
   })
   try {
-    const page = await app.firstWindow()
-    // Electron 45 hands over the window before its first navigation has
-    // settled; evaluating at once can land in the context that is replaced
-    await page.waitForLoadState('domcontentloaded')
+    const page = await appWindow(app)
     const results = await page.evaluate(
       ([first, second]) =>
         Promise.all([

@@ -327,6 +327,12 @@ let failed = 0
 
 try {
   const page = await app.firstWindow()
+  // firstWindow() can still be the initial about:blank that the app's own
+  // document is about to replace, whose load states have all fired already;
+  // wait for the bridge instead (see e2e/electron-window.ts)
+  await page.waitForFunction(
+    () => location.protocol !== 'about:' && typeof window.gitCity === 'object'
+  )
   await page.waitForLoadState('domcontentloaded')
 
   // Size the real window. Playwright's setViewportSize is a no-op on Electron.

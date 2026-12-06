@@ -24,6 +24,13 @@ If the app is still refused after step 1, check **System Settings → Privacy &
 Security** — there is usually an "Open anyway" button near the bottom for a
 few minutes after a blocked launch.
 
+## "You can't use this version of the application" (macOS 11 or 12)
+
+The app needs **macOS 13 (Ventura) or later**. It is built on Electron 45,
+which dropped macOS 11 and 12, so on those versions macOS refuses to start it
+before any of Git City's own code runs. Updating macOS is the only fix; the
+last release built on Electron 35 still runs on macOS 11 and 12.
+
 ## "Windows protected your PC" / unknown publisher
 
 Same cause: the installer is unsigned, so SmartScreen has no reputation for it.

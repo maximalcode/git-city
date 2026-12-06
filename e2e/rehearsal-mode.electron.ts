@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { appWindow } from './electron-window'
 import { execFileSync } from 'child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -42,7 +43,7 @@ for (const entry of ['merge', 'rebase', 'graph', 'detail', 'interactive'] as con
       await app.evaluate(({ dialog }, path) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
       }, root)
-      const page = await app.firstWindow()
+      const page = await appWindow(app)
       await page.getByRole('button', { name: 'Open a local repository…' }).click()
       await expect(page.getByRole('combobox', { name: /Rehearse mode/ })).toHaveValue('automatic')
       await page.keyboard.press('Escape')
@@ -128,10 +129,7 @@ test('known repository choice, linked-worktree restart, missing tool and explici
     })
   let app = await launch(tool)
   try {
-    let page = await app.firstWindow()
-    // Electron 45 hands over the window before its first navigation has
-    // settled; evaluating at once can land in the context that is replaced
-    await page.waitForLoadState('domcontentloaded')
+    let page = await appWindow(app)
     await page.evaluate(
       (path) => localStorage.setItem('gitcity.recent', JSON.stringify([path])),
       root
@@ -163,7 +161,7 @@ test('known repository choice, linked-worktree restart, missing tool and explici
     expect(git('rev-parse', 'linked')).toBe(before)
     await app.close()
     app = await launch('')
-    page = await app.firstWindow()
+    page = await appWindow(app)
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, root)
@@ -250,7 +248,7 @@ test('production renderer prompts known repositories and routes Automatic withou
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, root)
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.getByRole('button', { name: 'Open a local repository…' }).click()
     await expect(page.getByRole('button', { name: 'Branches', exact: true })).toBeVisible()
     await expect(page.getByRole('dialog', { name: 'Choose a Rehearse mode' })).toBeVisible()

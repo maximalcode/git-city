@@ -18,11 +18,7 @@ await mkdir(outDir, { recursive: true })
 
 const variants = [
   { name: 'e45-default', exe: packagedExe, flags: '' },
-  { name: 'e45-noscene', exe: packagedExe, flags: 'scene:noscene' },
-  { name: 'e45-demand', exe: packagedExe, flags: 'scene:demand' },
-  { name: 'e45-cap10', exe: packagedExe, flags: 'scene:cap10' },
-  { name: 'e45-noeffects', exe: packagedExe, flags: 'scene:noeffects' },
-  { name: 'e45-cap10-noeffects', exe: packagedExe, flags: 'scene:cap10,scene:noeffects' },
+  { name: 'e45-noscene', exe: packagedExe, flags: 'noscene' },
   {
     name: 'e45-swiftshader',
     exe: packagedExe,

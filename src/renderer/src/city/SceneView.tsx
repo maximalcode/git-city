@@ -1,7 +1,7 @@
 import { hasRehearsalComparisonScene } from '../rehearsalComparison'
 import { setRehearsalSceneHost } from '../panels/RehearsalCityComparison'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useThree } from '@react-three/fiber'
+import { Canvas } from '@react-three/fiber'
 import SceneEffects from './SceneEffects'
 import CameraRig from './CameraRig'
 import SceneBoundary from '../lib/SceneBoundary'
@@ -33,22 +33,8 @@ import CommitDetailPanel from '../panels/CommitDetailPanel'
 // stable empty array so "no PR under review" never churns scene props
 const EMPTY_PATHS: string[] = []
 // experiment #253: keep the WebGL canvas unmounted to measure the cost of rendering
-const EXPERIMENT_253 = new Set(
-  (new URLSearchParams(window.location.search).get('exp253') ?? '').split(',')
-)
-const EXPERIMENT_253_NOSCENE = EXPERIMENT_253.has('noscene')
-// demand: render only on invalidation; cap10: demand plus a 10 fps invalidation
-// tick; noeffects: no postprocessing and no shadows
-const EXPERIMENT_253_DEMAND = EXPERIMENT_253.has('demand') || EXPERIMENT_253.has('cap10')
-
-function Experiment253Cap({ fps }: { fps: number }): null {
-  const invalidate = useThree((s) => s.invalidate)
-  useEffect(() => {
-    const id = setInterval(() => invalidate(), 1000 / fps)
-    return () => clearInterval(id)
-  }, [invalidate, fps])
-  return null
-}
+const EXPERIMENT_253_NOSCENE =
+  new URLSearchParams(window.location.search).get('exp253') === 'noscene'
 
 /**
  * Mode-agnostic scene shell: owns the Canvas, fog, playback ticker, camera
@@ -167,8 +153,7 @@ export default function SceneView(): React.JSX.Element {
         <SceneBoundary>
           <Canvas
             key={canvasKey}
-            shadows={!EXPERIMENT_253.has('noeffects')}
-            frameloop={EXPERIMENT_253_DEMAND ? 'demand' : 'always'}
+            shadows
             dpr={[1, 1.75]}
             camera={{
               position: [
@@ -199,10 +184,7 @@ export default function SceneView(): React.JSX.Element {
             set. Rebuilding that chain in place freezes the render loop, so key the
             composer on the exact combination that alters its children — the change
             becomes a clean remount instead of an in-place mutation. */}
-            {!EXPERIMENT_253.has('noeffects') && (
-              <SceneEffects theme={theme} useAO={useAO} size={size} />
-            )}
-            {EXPERIMENT_253.has('cap10') && <Experiment253Cap fps={10} />}
+            <SceneEffects theme={theme} useAO={useAO} size={size} />
           </Canvas>
         </SceneBoundary>
       )}

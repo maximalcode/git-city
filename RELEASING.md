@@ -9,6 +9,15 @@ macOS 13 or later and 64-bit Windows 10 or later. The first release after the
 move from Electron 35 ([#253](https://github.com/maximalcode/git-city/issues/253))
 drops macOS 11 and 12; say so in its release notes.
 
+The Linux packages carry AppStream metadata
+([`scripts/linux-metainfo.js`](scripts/linux-metainfo.js), written in `afterPack`), which the
+[AppImage catalog](https://github.com/AppImage/appimage.github.io/blob/master/data/Git_City) and software centres show as the
+description, screenshots and release. Its release entry comes from `package.json`, so a version
+bump needs nothing more. Its screenshots link to `docs/media/app-*` files on `main`, though, so
+renaming or removing one of those breaks the listing; update the list in that script in the same
+PR. The Linux release leg runs `appstreamcli validate-tree` on the extracted AppImage, the same
+check the catalog fails an app on.
+
 ## v0.9.2 preparation
 
 This preparation tracks [#187](https://github.com/maximalcode/git-city/issues/187). It includes

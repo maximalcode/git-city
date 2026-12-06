@@ -61,9 +61,6 @@ test('reviews immutable Changes, Before and After content for same-line, added a
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, repo)
     const page = await appWindow(app)
-    page.on('console', (m) => {
-      if (m.text().includes('[diag271]')) console.log(m.text())
-    })
     await page.setViewportSize({ width: 960, height: 700 })
     await expect(page.getByRole('button', { name: 'Open a local repository…' })).toBeVisible({
       timeout: 90_000
@@ -261,25 +258,11 @@ test('reviews immutable Changes, Before and After content for same-line, added a
         const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
         const camera = (window as unknown as { __gitCityCam: PerspectiveCamera }).__gitCityCam
         const origin = camera.position.clone()
-        // experiment (#271): was the click already handled when observation began?
-        const selectedAtStart = [...document.querySelectorAll('[role="option"]')]
-          .filter((o) => o.textContent?.includes('same.txt'))
-          .map((o) => o.getAttribute('aria-selected'))
-          .join(',')
-        const startedAt = performance.now()
-        console.log(`[diag271] review observer start: same aria-selected=${selectedAtStart}`)
         const deadline = performance.now() + 90_000
         while (origin.distanceTo(camera.position) < 0.01) {
           await frame()
-          if (performance.now() > deadline)
-            throw new Error(
-              `Selected review camera never focused [diag271 selectedAtStart=${selectedAtStart} ` +
-                `sameCamera=${camera === (window as unknown as { __gitCityCam: PerspectiveCamera }).__gitCityCam}]`
-            )
+          if (performance.now() > deadline) throw new Error('Selected review camera never focused')
         }
-        console.log(
-          `[diag271] review camera moved after ${Math.round(performance.now() - startedAt)} ms`
-        )
         const first = camera.position.clone()
         let maximum = 0
         for (let index = 0; index < 8; index++) {

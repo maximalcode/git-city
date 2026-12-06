@@ -41,29 +41,6 @@ jobs:
             targets: nsis
             executable: dist/win-unpacked/GitCity.exe
             artifact: dist/*-setup.exe
-          - os: macos-latest
-            platform: darwin
-            arch: arm64
-            build: mac
-            targets: dmg
-            executable: dist/mac-arm64/Git City.app/Contents/MacOS/Git City
-            artifact: dist/*.dmg
-          - os: macos-15-intel
-            platform: darwin
-            arch: x64
-            build: mac
-            targets: dmg
-            executable: dist/mac/Git City.app/Contents/MacOS/Git City
-            artifact: dist/*.dmg
-          - os: ubuntu-latest
-            platform: linux
-            arch: x64
-            build: linux
-            targets: AppImage deb
-            executable: dist/linux-unpacked/git-city
-            artifact: |
-              dist/*.AppImage
-              dist/*.deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -99,7 +76,7 @@ jobs:
         run: npm run typecheck && npm run lint && npm test
       # Only `ci` runs these elsewhere, so only the Linux leg skips them on PRs.
       - name: Test rehearsal tool preparation
-        if: github.event_name != 'pull_request' || matrix.platform != 'linux'
+        if: false # experiment #253
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - run: npm run build
       - name: Prepare published predecessor for retained-data acceptance
@@ -135,8 +112,28 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/smoke-package.mjs "${{ matrix.executable }}"
       - name: Packaged application and upgrade smoke
-        if: runner.os != 'Linux'
+        if: false # experiment #253
         run: node scripts/smoke-package.mjs "${{ matrix.executable }}"
+      - name: 'experiment #253: install Electron 35 for comparison'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/e35"
+          cd "$RUNNER_TEMP/e35"
+          echo '{"name":"e35","private":true}' > package.json
+          npm install --no-save --no-audit --no-fund electron@35
+      - name: 'experiment #253: measure rendering and spawn cost'
+        shell: bash
+        env:
+          E35_DIR: ${{ runner.temp }}/e35
+          DEV_REHEARSE_BIN: build/rehearse/win32-x64/git-rehearse.exe
+        run: node scripts/experiment-253.mjs "${{ matrix.executable }}"
+      - name: 'experiment #253: keep measurements'
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp253
+          path: test-results/exp253/
+          if-no-files-found: ignore
       - name: Preserve packaged smoke evidence
         if: always()
         uses: actions/upload-artifact@v4

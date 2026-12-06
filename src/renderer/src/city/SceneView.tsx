@@ -32,6 +32,9 @@ import CommitDetailPanel from '../panels/CommitDetailPanel'
 
 // stable empty array so "no PR under review" never churns scene props
 const EMPTY_PATHS: string[] = []
+// experiment #253: keep the WebGL canvas unmounted to measure the cost of rendering
+const EXPERIMENT_253_NOSCENE =
+  new URLSearchParams(window.location.search).get('exp253') === 'noscene'
 
 /**
  * Mode-agnostic scene shell: owns the Canvas, fog, playback ticker, camera
@@ -146,7 +149,7 @@ export default function SceneView(): React.JSX.Element {
   return (
     <div className="city-root">
       <div id="rehearsal-scene" ref={setRehearsalSceneHost} />
-      {!comparingRehearsal && (
+      {!comparingRehearsal && !EXPERIMENT_253_NOSCENE && (
         <SceneBoundary>
           <Canvas
             key={canvasKey}

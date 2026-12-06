@@ -29,11 +29,18 @@ on:
 
 jobs:
   package:
-    name: package (${{ matrix.platform }}-${{ matrix.arch }}) ${{ matrix.deps }}
+    name: package (${{ matrix.platform }}-${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
         include:
+          - os: windows-latest
+            platform: win32
+            arch: x64
+            build: win
+            targets: nsis
+            executable: dist/win-unpacked/GitCity.exe
+            artifact: dist/*-setup.exe
           - os: macos-latest
             platform: darwin
             arch: arm64
@@ -41,15 +48,22 @@ jobs:
             targets: dmg
             executable: dist/mac-arm64/Git City.app/Contents/MacOS/Git City
             artifact: dist/*.dmg
-            deps: develop
-          - os: macos-latest
+          - os: macos-15-intel
             platform: darwin
-            arch: arm64
+            arch: x64
             build: mac
             targets: dmg
-            executable: dist/mac-arm64/Git City.app/Contents/MacOS/Git City
+            executable: dist/mac/Git City.app/Contents/MacOS/Git City
             artifact: dist/*.dmg
-            deps: pr242
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+            build: linux
+            targets: AppImage deb
+            executable: dist/linux-unpacked/git-city
+            artifact: |
+              dist/*.AppImage
+              dist/*.deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -60,12 +74,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      # experiment (#271): the dependency bump of #242, on the same code.
-      - name: Use the dependencies of #242
-        if: matrix.deps == 'pr242'
-        run: |
-          git fetch --depth 1 origin dependabot/npm_and_yarn/develop/npm-minor-and-patch-9e767da640
-          git checkout FETCH_HEAD -- package.json package-lock.json
       - run: npm ci
       - name: Verify tag matches package.json version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -111,49 +119,32 @@ jobs:
         env:
           GIT_CITY_REHEARSE_BIN: ${{ github.workspace }}/build/rehearse/darwin-arm64/git-rehearse
           GIT_CITY_REHEARSE_V130_BIN: ${{ github.workspace }}/build/predecessor/build/rehearse/darwin-arm64/git-rehearse
-        # experiment (#271): measure the runner, run the suite, repeat the fixed specs.
         run: |
-          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize hw.model || true
-          for p in @react-three/fiber three react @playwright/test electron; do echo "$p $(node -p "require('./node_modules/$p/package.json').version" 2>/dev/null)"; done
-          mkdir -p "$RUNNER_TEMP/diag"
-          (while :; do date +%T; top -l 2 -s 2 -n 8 -o cpu -stats pid,cpu,rsize,command | awk '/^Processes:/{c++} c==2'; sleep 3; done) > "$RUNNER_TEMP/diag/top.txt" 2>&1 &
-          npx playwright test -c playwright.rehearsal.config.ts e2e/aaa-diag.electron.ts || true
-          status=0
-          npx playwright test -c playwright.rehearsal.config.ts --retries=0 || status=1
-          npx playwright test -c playwright.rehearsal.config.ts --retries=0 --repeat-each=8 e2e/rehearsal-review.electron.ts || status=1
-          npx playwright test -c playwright.rehearsal.config.ts --retries=0 --repeat-each=5 e2e/rehearsal-mode.electron.ts || status=1
-          exit $status
-      - name: Preserve runner load samples
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: diag-${{ matrix.deps }}
-          path: ${{ runner.temp }}/diag/
+          npm test
+          npx playwright test -c playwright.rehearsal.config.ts
       - name: Preserve Electron failure evidence
         if: failure() && matrix.platform == 'darwin' && matrix.arch == 'arm64'
         uses: actions/upload-artifact@v4
         with:
-          name: rehearsal-acceptance-failures-${{ matrix.deps }}
+          name: rehearsal-acceptance-failures
           path: test-results/
           if-no-files-found: ignore
       # Explicit targets override the dual-architecture local macOS default.
-      - if: false # experiment (#271)
-        run: npx electron-builder --${{ matrix.build }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never
+      - run: npx electron-builder --${{ matrix.build }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never
       - name: Packaged application and upgrade smoke (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/smoke-package.mjs "${{ matrix.executable }}"
       - name: Packaged application and upgrade smoke
-        if: false # experiment (#271)
+        if: runner.os != 'Linux'
         run: node scripts/smoke-package.mjs "${{ matrix.executable }}"
       - name: Preserve packaged smoke evidence
-        if: false # experiment (#271)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: package-smoke-${{ matrix.platform }}-${{ matrix.arch }}
           path: test-results/package-smoke/
           if-no-files-found: ignore
-      - if: false # experiment (#271)
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.platform }}-${{ matrix.arch }}
           path: ${{ matrix.artifact }}

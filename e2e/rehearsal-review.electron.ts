@@ -253,11 +253,19 @@ test('reviews immutable Changes, Before and After content for same-line, added a
     // The DOM selection commits before R3F applies its camera update. Observe
     // from before the real click, then measure from the first actual movement:
     // reduced motion permits one direct jump, never a sequence of tween steps.
-    const [focusMotion] = await Promise.all([
-      page.evaluate(async () => {
-        const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-        const camera = (window as unknown as { __gitCityCam: PerspectiveCamera }).__gitCityCam
-        const origin = camera.position.clone()
+    //
+    // The observer records its origin inside this evaluate, which returns
+    // before the click is sent. Starting the two together did not order them:
+    // the renderer can handle the queued click before the evaluate, and if the
+    // camera had already jumped when the origin was read it never moved again
+    // (#271).
+    type FocusProbe = { __gitCityCam: PerspectiveCamera; __reviewFocusMotion?: Promise<number> }
+    await page.evaluate(() => {
+      const probe = window as unknown as FocusProbe
+      const camera = probe.__gitCityCam
+      const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      const origin = camera.position.clone()
+      probe.__reviewFocusMotion = (async () => {
         const deadline = performance.now() + 90_000
         while (origin.distanceTo(camera.position) < 0.01) {
           await frame()
@@ -270,12 +278,15 @@ test('reviews immutable Changes, Before and After content for same-line, added a
           maximum = Math.max(maximum, first.distanceTo(camera.position))
         }
         return maximum
-      }),
-      (async () => {
-        await page.mouse.click(buildingPoint.x, buildingPoint.y)
-        await expect(same).toHaveAttribute('aria-selected', 'true')
       })()
-    ])
+      // Rejections surface through the await below, not as unhandled.
+      probe.__reviewFocusMotion.catch(() => undefined)
+    })
+    await page.mouse.click(buildingPoint.x, buildingPoint.y)
+    await expect(same).toHaveAttribute('aria-selected', 'true')
+    const focusMotion = await page.evaluate(
+      () => (window as unknown as FocusProbe).__reviewFocusMotion
+    )
     expect(focusMotion, 'Reduce motion must not animate the selected review focus').toBeLessThan(
       0.01
     )

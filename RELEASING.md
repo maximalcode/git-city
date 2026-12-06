@@ -4,6 +4,11 @@ Installers are built in CI by the [`Release`](.github/workflows/release.yml) wor
 `.exe` on `windows-latest`, native DMGs on `macos-latest` (arm64) and
 `macos-15-intel` (x64), and an AppImage + `.deb` on `ubuntu-latest`.
 
+The app is built on Electron 45 (Chromium 156, Node 24), so the installers need
+macOS 13 or later and 64-bit Windows 10 or later. The first release after the
+move from Electron 35 ([#253](https://github.com/maximalcode/git-city/issues/253))
+drops macOS 11 and 12; say so in its release notes.
+
 ## v0.9.2 preparation
 
 This preparation tracks [#187](https://github.com/maximalcode/git-city/issues/187). It includes

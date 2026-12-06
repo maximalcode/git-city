@@ -2,6 +2,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { InstancedMesh, Object3D } from 'three'
 import { isLiveState, useStore } from '../store'
+import { useSoftwareRendering } from './renderMode'
 
 const dummy = new Object3D()
 
@@ -36,11 +37,13 @@ export default function ConstructionSites({
 
   const meshRef = useRef<InstancedMesh>(null!)
   const n = sites.length
+  // software WebGL (#268): the pulse never asks for a frame, so it holds still
+  const software = useSoftwareRendering()
 
   useFrame((state) => {
     const mesh = meshRef.current
     if (!mesh || n === 0) return
-    const pulse = 0.35 + 0.1 * Math.sin(state.clock.elapsedTime * 2)
+    const pulse = 0.35 + 0.1 * Math.sin((software ? 0 : state.clock.elapsedTime) * 2)
     const cols = Math.max(1, Math.ceil(Math.sqrt(n)))
     const gap = 3
     const z0 = size / 2 + 6

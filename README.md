@@ -109,6 +109,10 @@ Grab the latest build from
 a Windows installer, DMGs for Apple Silicon and Intel Macs, and an AppImage plus
 `.deb` for Linux. The AppImage needs `chmod +x` and no install.
 
+It runs on **macOS 13 (Ventura) or later**, **64-bit Windows 10 or later**, and
+current 64-bit Linux distributions. Those are the floors of the Electron release
+it is built on (Electron 45, Chromium 156); macOS 11 and 12 are no longer supported.
+
 You also need **git on your PATH**, because the app drives the real thing. It
 never asks for a token and stores nothing. Pull requests go through the `gh`,
 `glab`, or `az` CLI, signing stays with gpg-agent or ssh-agent, and there is no telemetry.

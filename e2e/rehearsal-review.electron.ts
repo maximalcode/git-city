@@ -1,4 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test'
+import { appWindow } from './electron-window'
 import { execFileSync } from 'child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -59,7 +60,7 @@ test('reviews immutable Changes, Before and After content for same-line, added a
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, repo)
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.setViewportSize({ width: 960, height: 700 })
     await expect(page.getByRole('button', { name: 'Open a local repository…' })).toBeVisible({
       timeout: 90_000
@@ -414,7 +415,7 @@ test('exposes separate real rebase reference scopes through the public bridge', 
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, repo)
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.getByRole('button', { name: 'Open a local repository…' }).click()
     const result = await page.evaluate(
       ({ path, target }) => window.gitCity.rehearse(path, 'rebase', target),

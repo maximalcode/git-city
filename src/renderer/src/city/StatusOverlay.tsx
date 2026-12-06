@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { Color, InstancedMesh, Object3D } from 'three'
 import type { FileStatus } from '../../../shared/types'
 import { isLiveState, useStore } from '../store'
+import { useSoftwareRendering } from './renderMode'
 import type { HeightSource, PlotSource } from './plots'
 
 const dummy = new Object3D()
@@ -73,11 +74,13 @@ export default function StatusOverlay({
 
   const meshRef = useRef<InstancedMesh>(null!)
   const n = overlays.length
+  // software WebGL (#268): the conflict pulse never asks for a frame, so it holds still
+  const software = useSoftwareRendering()
 
   useFrame((state) => {
     const mesh = meshRef.current
     if (!mesh || n === 0) return
-    const t = state.clock.elapsedTime
+    const t = software ? 0 : state.clock.elapsedTime
     const pulse = 0.25 + 0.15 * Math.sin(t * 4)
     const breathe = 1 + 0.03 * Math.sin(t * 4)
     for (let i = 0; i < n; i++) {

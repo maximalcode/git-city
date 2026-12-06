@@ -1,5 +1,6 @@
 import { expandRehearsal } from './rehearsal-ui'
 import { test, expect, _electron as electron } from '@playwright/test'
+import { appWindow } from './electron-window'
 import { execFileSync } from 'child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -57,7 +58,7 @@ for (const [entryKind, conflict] of [
         await app.evaluate(({ dialog }, path) => {
           dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
         }, root)
-        const page = await app.firstWindow()
+        const page = await appWindow(app)
         await page.getByRole('button', { name: 'Open a local repository…' }).click()
         await expect(page.getByRole('button', { name: 'Rehearse panel' })).toBeVisible()
         await page.keyboard.press('Escape')

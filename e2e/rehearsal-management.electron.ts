@@ -1,5 +1,6 @@
 import { expandRehearsal } from './rehearsal-ui'
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test'
+import { appWindow } from './electron-window'
 import { execFileSync } from 'child_process'
 import { mkdtemp, readFile, rm, writeFile, chmod } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -44,14 +45,14 @@ test('retained history survives an Electron restart and keyboard discard/stop pr
     await launched.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, repo)
-    const page = await launched.firstWindow()
+    const page = await appWindow(launched)
     await page.getByRole('button', { name: 'Open a local repository…' }).click()
     await page.getByRole('button', { name: 'Rehearse panel' }).click()
     return launched
   }
   try {
     app = await launch()
-    let page = await app.firstWindow()
+    let page = await appWindow(app)
     const create = async (): Promise<void> => {
       await expandRehearsal(page, /Rehearse again|Choose rehearsal target/)
       await page.getByLabel('Branch or commit to merge into the current checkout').fill('topic')
@@ -86,7 +87,7 @@ test('retained history survives an Electron restart and keyboard discard/stop pr
     app = undefined
     // A real main/renderer process restart, with the same browser preference storage.
     app = await launch()
-    page = await app.firstWindow()
+    page = await appWindow(app)
     await expandRehearsal(page, /^Saved rehearsals/)
     await expect(
       page.getByRole('button', { name: `Open ${first.id} (current)`, exact: true })

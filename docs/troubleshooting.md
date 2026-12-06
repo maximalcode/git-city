@@ -24,6 +24,13 @@ If the app is still refused after step 1, check **System Settings → Privacy &
 Security** — there is usually an "Open anyway" button near the bottom for a
 few minutes after a blocked launch.
 
+## "You can't use this version of the application" (macOS 11 or 12)
+
+The app needs **macOS 13 (Ventura) or later**. It is built on Electron 45,
+which dropped macOS 11 and 12, so on those versions macOS refuses to start it
+before any of Git City's own code runs. Updating macOS is the only fix; the
+last release built on Electron 35 still runs on macOS 11 and 12.
+
 ## "Windows protected your PC" / unknown publisher
 
 Same cause: the installer is unsigned, so SmartScreen has no reputation for it.
@@ -124,12 +131,36 @@ genuinely isn't one.
 
 ## Performance is poor / the fans spin up
 
-Settings (`,`) has the knobs that matter: turn off effects, reduce motion, and
-lower the detail budget. Git City renders a real 3D scene, so it uses the GPU
-like a game does.
+Git City renders a real 3D scene, so it uses the GPU like a game does. _Reduce
+motion_ in Settings (`,`) stops the intro orbit, the wind and the traffic.
 
 A minimised window draws nothing, so it costs no GPU time while it is out of
 sight; traffic carries on from where it was when you bring it back.
+
+## The city looks plainer and stands still (no GPU acceleration)
+
+On a machine where WebGL has no usable GPU — a virtual machine, a Remote
+Desktop session, a CI runner, a blocklisted graphics driver — Chromium draws the
+scene on the CPU with a software rasterizer (SwiftShader, Windows' _Microsoft
+Basic Render Driver_, or Mesa's llvmpipe on Linux). Drawing the full scene
+continuously that way takes the whole CPU, and every git command the app runs
+then waits for it: a rehearsal merge measured 41–84 s instead of 2.5 s.
+
+So when Git City detects a software renderer it switches the scene to a cheap
+mode:
+
+- it draws only when something changes — you move the camera, hover or select
+  a file, the timeline moves, the repository changes, the theme changes —
+  instead of every frame;
+- shadows and the post-processing effects (bloom, ambient occlusion, vignette)
+  are off;
+- ambient motion — traffic, swaying trees, the intro orbit, pulsing markers —
+  stands still.
+
+Machines with GPU acceleration are unaffected. If you expected acceleration,
+check your graphics driver, or whether the session is virtualised. The scene
+element carries `data-render-mode="software"` or `"hardware"` if you need to
+see which mode it picked.
 
 ## Where is my data?
 

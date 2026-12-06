@@ -224,11 +224,7 @@ function isCiRecord(value: unknown, source: 'policy' | 'status'): value is Recor
   // A present field is not enough: empty strings/objects/arrays are malformed
   // responses and must not make the source look available. Keep the check
   // aligned with `statusOf`, which is the mapper used for the eventual roll-up.
-  if (
-    outcomes.length === 0 ||
-    !outcomes.every(isUsableCiOutcome) ||
-    statusOf(value).length === 0
-  ) {
+  if (outcomes.length === 0 || !outcomes.every(isUsableCiOutcome) || statusOf(value).length === 0) {
     return false
   }
   return source !== 'policy' || isUsablePolicyMetadata(value)
@@ -571,12 +567,7 @@ function routeFromOrigin(origin: string): AzureRoute | null {
   const v3Ssh =
     (host === 'ssh.dev.azure.com' || host === 'vs-ssh.visualstudio.com') &&
     parts[0]?.toLowerCase() === 'v3'
-  const project =
-    gitIndex > 0
-      ? parts[gitIndex - 1]
-      : v3Ssh
-        ? parts[2]
-        : parts[0]
+  const project = gitIndex > 0 ? parts[gitIndex - 1] : v3Ssh ? parts[2] : parts[0]
   const organization =
     host === 'dev.azure.com'
       ? parts[0]
@@ -788,10 +779,8 @@ export function createAzureProvider(run: CliRunner): HostProvider {
       return { ok: false, reason: "Couldn't read the response from az. Try ↻." }
     }
     const route = await routeForList(repoPath, rawPrs[0])
-    const prs = await mapWithConcurrency(
-      rawPrs.slice(0, PR_PAGE),
-      CI_ENRICH_CONCURRENCY,
-      (raw) => enrichCi(repoPath, mapPr(raw), route)
+    const prs = await mapWithConcurrency(rawPrs.slice(0, PR_PAGE), CI_ENRICH_CONCURRENCY, (raw) =>
+      enrichCi(repoPath, mapPr(raw), route)
     )
     return { ok: true, prs, more: rawPrs.length > PR_PAGE }
   }

@@ -41,9 +41,7 @@ describe('scene build cost by repo size', () => {
     it(`builds the scene for ${n.toLocaleString()} files`, () => {
       const analysis = buildMockAnalysis(n)
 
-      const pass = (
-        stages: [string, number][] | null
-      ): { drawn: number; edges: number } => {
+      const pass = (stages: [string, number][] | null): { drawn: number; edges: number } => {
         const time = <T>(label: string, fn: () => T): T => {
           const t = performance.now()
           const out = fn()
@@ -103,9 +101,7 @@ describe('scene build cost by repo size', () => {
       const stages: [string, number][] = []
       const { drawn, edges } = pass(stages)
 
-      const total = stages
-        .filter(([label]) => !isBreakdown(label))
-        .reduce((a, [, v]) => a + v, 0)
+      const total = stages.filter(([label]) => !isBreakdown(label)).reduce((a, [, v]) => a + v, 0)
 
       console.log(
         `\n--- scene build: ${n.toLocaleString()} files ` +

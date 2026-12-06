@@ -1,5 +1,5 @@
-import { readFileSync, rmSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { basename, dirname, join } from 'path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   parseConflictSegments,
@@ -11,6 +11,7 @@ import { sameConflict } from '../../shared/conflictFile'
 import { makeTempRepo, type FixtureRepo } from './fixtures'
 import { mergeAbort, mergeBranch, mergeContinue } from './merge'
 import { getWorkingStatus } from './status'
+import { FriendlyError } from './result'
 
 const cleanups: string[] = []
 afterAll(() => {
@@ -221,4 +222,59 @@ describe('conflict resolution end to end', () => {
     expect(res.code).toBe('conflict')
     expect(res.conflicts).toEqual(['f.txt'])
   })
+})
+
+describe('conflict file containment (#232)', () => {
+  /** a folder beside the temp repo, standing in for "anywhere else on disk" */
+  function outsideDir(r: FixtureRepo): string {
+    const dir = mkdtempSync(join(dirname(r.path), 'git-city-outside-'))
+    cleanups.push(dir)
+    return dir
+  }
+
+  it('readConflictFile refuses a path that climbs out of the repository', async () => {
+    const r = conflictedRepo()
+    const out = outsideDir(r)
+    writeFileSync(join(out, 'secret.txt'), 'secret')
+    const rel = `../${basename(out)}/secret.txt`
+    await expect(readConflictFile(r.path, rel)).rejects.toBeInstanceOf(FriendlyError)
+    await expect(readConflictFile(r.path, join(out, 'secret.txt'))).rejects.toBeInstanceOf(
+      FriendlyError
+    )
+  })
+
+  it('resolveConflictFile refuses an escaping path and writes nothing outside', async () => {
+    const r = conflictedRepo()
+    const out = outsideDir(r)
+    const rel = `../${basename(out)}/written.txt`
+    const res = await resolveConflictFile(r.path, rel, 'pwned\n')
+    expect(res).toMatchObject({ ok: false, code: 'unknown', friendly: true })
+    expect(existsSync(join(out, 'written.txt'))).toBe(false)
+    // the real conflict is untouched
+    expect(readFileSync(join(r.path, 'f.txt'), 'utf8')).toContain('<<<<<<<')
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses to read or write through a symlink that points outside',
+    async () => {
+      const r = conflictedRepo()
+      const out = outsideDir(r)
+      writeFileSync(join(out, 'target.txt'), 'original')
+      symlinkSync(join(out, 'target.txt'), join(r.path, 'escape.txt'))
+      await expect(readConflictFile(r.path, 'escape.txt')).rejects.toBeInstanceOf(FriendlyError)
+      const res = await resolveConflictFile(r.path, 'escape.txt', 'pwned\n')
+      expect(res.ok).toBe(false)
+      expect(readFileSync(join(out, 'target.txt'), 'utf8')).toBe('original')
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'still reads through a symlink that points inside',
+    async () => {
+      const r = conflictedRepo()
+      symlinkSync('f.txt', join(r.path, 'alias.txt'))
+      const file = await readConflictFile(r.path, 'alias.txt')
+      expect(file.segments.some((s) => s.kind === 'conflict')).toBe(true)
+    }
+  )
 })

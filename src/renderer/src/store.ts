@@ -75,14 +75,6 @@ function loadViewMode(): ViewMode {
     return DEFAULT_MODE
   }
 }
-function saveViewMode(mode: ViewMode): void {
-  try {
-    localStorage.setItem(VIEW_KEY, mode)
-  } catch {
-    /* private mode / no storage — view just won't persist */
-  }
-}
-
 const TOD_KEY = 'gitcity.tod'
 function loadTimeOfDay(): number {
   try {
@@ -253,6 +245,10 @@ const REPO_STATE_RESET: Partial<GitCityState> = {
   rebaseOpen: false,
   reflogOpen: false,
   panel: 'none',
+  // An op or a reanalysis still running for the repository being left keeps
+  // running, but its spinner is not the next repository's to show (#229).
+  opInProgress: null,
+  reanalyzing: false,
   opError: null,
   confirm: null,
   mergeView: null,
@@ -490,7 +486,6 @@ export interface GitCityState extends RehearsalManagementState, RehearsalCompari
   setSelected(path: string | null): void
   setColorMode(mode: ColorMode): void
   setTheme(id: string): void
-  setViewMode(mode: ViewMode): void
   setDiffOpen(open: boolean, rev?: string): void
   setFileView(view: 'none' | 'history' | 'blame'): void
   setGraphOpen(open: boolean): void
@@ -1043,11 +1038,6 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     saveTheme(themeId)
     set({ themeId })
   },
-  // user preference like the theme: persisted, survives repo switches
-  setViewMode: (viewMode) => {
-    saveViewMode(viewMode)
-    set({ viewMode })
-  },
   // Opening without an explicit rev replaces the history/blame panel (they share
   // the same spot); opening WITH a rev (from a history commit) keeps history
   // underneath so closing the diff returns to it.
@@ -1167,11 +1157,11 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   resync: (views) => resync(set, get, views),
 
   updateSubmodules: (path) =>
-    runOp(set, get, 'Updating submodules…', (api, repo) => api.updateSubmodules(repo, path)),
+    runOp(set, get, 'updateSubmodules', 'Updating submodules…', (run, repo) => run(repo, path)),
   addWorktree: (path, ref) =>
-    runOp(set, get, 'Adding worktree…', (api, repo) => api.addWorktree(repo, path, ref)),
+    runOp(set, get, 'addWorktree', 'Adding worktree…', (run, repo) => run(repo, path, ref)),
   removeWorktree: (path, force) =>
-    runOp(set, get, 'Removing worktree…', (api, repo) => api.removeWorktree(repo, path, force)),
+    runOp(set, get, 'removeWorktree', 'Removing worktree…', (run, repo) => run(repo, path, force)),
 
   setPrPanelOpen: (prPanelOpen) => {
     set({ prPanelOpen })
@@ -1220,12 +1210,12 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     }
   },
   checkoutPr: (number) =>
-    runOp(set, get, `Checking out PR #${number}…`, (api, repo) => api.checkoutPr(repo, number), {
+    runOp(set, get, 'checkoutPr', `Checking out PR #${number}…`, (run, repo) => run(repo, number), {
       reanalyze: true
     }),
   createPr: async (base, title, body) => {
-    const result = await runOp(set, get, 'Creating pull request…', (api, repo) =>
-      api.createPr(repo, base, title, body)
+    const result = await runOp(set, get, 'createPr', 'Creating pull request…', (run, repo) =>
+      run(repo, base, title, body)
     )
     // was `if (!get().opError)` — the same opError-as-return-value idiom (#107)
     if (result.ok) await get().refreshHost()
@@ -1283,23 +1273,24 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   setReflogOpen: (reflogOpen) => set({ reflogOpen }),
 
   createTag: (name, ref) =>
-    runOp(set, get, 'Creating tag…', (api, repo) => api.createTag(repo, name, ref)),
-  deleteTag: (name) => runOp(set, get, 'Deleting tag…', (api, repo) => api.deleteTag(repo, name)),
+    runOp(set, get, 'createTag', 'Creating tag…', (run, repo) => run(repo, name, ref)),
+  deleteTag: (name) =>
+    runOp(set, get, 'deleteTag', 'Deleting tag…', (run, repo) => run(repo, name)),
 
   // HEAD@{1} is the position before the last HEAD move; --keep refuses rather
   // than clobber uncommitted work, so one-click undo is always safe.
   undoLast: () =>
-    runOp(set, get, 'Undoing…', (api, repo) => api.resetTo(repo, 'HEAD@{1}', 'keep'), {
+    runOp(set, get, 'resetTo', 'Undoing…', (run, repo) => run(repo, 'HEAD@{1}', 'keep'), {
       reanalyze: true,
       effect: 'rewind'
     }),
   resetToReflog: (ref, mode) =>
-    runOp(set, get, 'Restoring…', (api, repo) => api.resetTo(repo, ref, mode), {
+    runOp(set, get, 'resetTo', 'Restoring…', (run, repo) => run(repo, ref, mode), {
       reanalyze: true,
       effect: 'rewind'
     }),
   recoverBranch: (name, ref) =>
-    runOp(set, get, 'Recovering…', (api, repo) => api.recoverToBranch(repo, name, ref), {
+    runOp(set, get, 'recoverToBranch', 'Recovering…', (run, repo) => run(repo, name, ref), {
       reanalyze: true
     }),
 
@@ -1314,8 +1305,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     const result = await runOp(
       set,
       get,
+      'rebaseInteractive',
       'Rebasing…',
-      (api, repo) => api.rebaseInteractive(repo, base, entries),
+      (run, repo) => run(repo, base, entries),
       { conflictsOpenMerge: true, effect: 'commit-settle', reanalyze: true }
     )
     // stopping on a conflict hands the user to the merge view, so the todo
@@ -1368,9 +1360,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     } catch (err) {
       if (get().repoPath === repoPath) set({ opError: { message: cleanError(err) } })
     } finally {
-      // Not guarded: the repository reset does not clear this flag, so
-      // dropping it here would leave the next repository stuck "reanalyzing".
-      set({ reanalyzing: false })
+      // The repository reset clears this flag on a switch, so a late finish
+      // here would only clear the next repository's own reanalysis (#229).
+      if (get().repoPath === repoPath) set({ reanalyzing: false })
     }
   },
 
@@ -1388,9 +1380,9 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   },
 
   // --- mutating actions (all funnel through runOp) ---
-  stage: (paths) => runOp(set, get, 'Staging…', (api, repo) => api.stage(repo, paths)),
-  unstage: (paths) => runOp(set, get, 'Unstaging…', (api, repo) => api.unstage(repo, paths)),
-  discard: (paths) => runOp(set, get, 'Discarding…', (api, repo) => api.discard(repo, paths)),
+  stage: (paths) => runOp(set, get, 'stage', 'Staging…', (run, repo) => run(repo, paths)),
+  unstage: (paths) => runOp(set, get, 'unstage', 'Unstaging…', (run, repo) => run(repo, paths)),
+  discard: (paths) => runOp(set, get, 'discard', 'Discarding…', (run, repo) => run(repo, paths)),
   applyHunk: (path, header, mode) => {
     const label =
       mode === 'stage'
@@ -1398,7 +1390,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
         : mode === 'unstage'
           ? 'Unstaging hunk…'
           : 'Discarding hunk…'
-    return runOp(set, get, label, (api, repo) => api.applyHunk(repo, path, header, mode))
+    return runOp(set, get, 'applyHunk', label, (run, repo) => run(repo, path, header, mode))
   },
   applyLines: (path, header, lineIndices, mode) => {
     const n = lineIndices.length
@@ -1408,32 +1400,34 @@ export const useStore = create<GitCityState>((set, get, api) => ({
         : mode === 'unstage'
           ? `Unstaging ${n} line${n === 1 ? '' : 's'}…`
           : `Discarding ${n} line${n === 1 ? '' : 's'}…`
-    return runOp(set, get, label, (api, repo) =>
-      api.applyLines(repo, path, header, lineIndices, mode)
+    return runOp(set, get, 'applyLines', label, (run, repo) =>
+      run(repo, path, header, lineIndices, mode)
     )
   },
   commit: (message, amend, sign) =>
     runOp(
       set,
       get,
+      'commit',
       amend ? 'Amending…' : 'Committing…',
-      (api, repo) => api.commit(repo, message, amend, sign),
+      (run, repo) => run(repo, message, amend, sign),
       { reanalyze: true, effect: 'commit-settle' }
     ),
   // fetch never moves HEAD — it only updates remote refs, so no re-analysis;
-  // the payoff is the branches view (resynced after every op) surfacing updated remotes
+  // the payoff is the branches view (reloaded after a fetch) surfacing updated remotes
   // cancellable: these three go through simple-git with an AbortSignal, so
   // cancelCurrentOp actually stops them. Nothing else does (#26).
-  fetch: () => runOp(set, get, 'Fetching…', (api, repo) => api.fetch(repo), { cancellable: true }),
+  fetch: () =>
+    runOp(set, get, 'fetch', 'Fetching…', (run, repo) => run(repo), { cancellable: true }),
   pull: () =>
-    runOp(set, get, 'Pulling…', (api, repo) => api.pull(repo), {
+    runOp(set, get, 'pull', 'Pulling…', (run, repo) => run(repo), {
       cancellable: true,
       reanalyze: true,
       effect: 'pull',
       conflictsOpenMerge: true
     }),
   push: (setUpstream) =>
-    runOp(set, get, 'Pushing…', (api, repo) => api.push(repo, setUpstream), {
+    runOp(set, get, 'push', 'Pushing…', (run, repo) => run(repo, setUpstream), {
       cancellable: true,
       effect: 'push'
     }),
@@ -1441,19 +1435,19 @@ export const useStore = create<GitCityState>((set, get, api) => ({
     await bridge()?.cancelOp()
   },
   switchBranch: (name) =>
-    runOp(set, get, `Switching to ${name}…`, (api, repo) => api.switchBranch(repo, name), {
+    runOp(set, get, 'switchBranch', `Switching to ${name}…`, (run, repo) => run(repo, name), {
       reanalyze: true
     }),
   createBranch: (name, andSwitch) =>
-    runOp(set, get, 'Creating branch…', (api, repo) => api.createBranch(repo, name, andSwitch), {
+    runOp(set, get, 'createBranch', 'Creating branch…', (run, repo) => run(repo, name, andSwitch), {
       reanalyze: andSwitch
     }),
   deleteBranch: (name, force) =>
-    runOp(set, get, 'Deleting branch…', (api, repo) => api.deleteBranch(repo, name, force)),
+    runOp(set, get, 'deleteBranch', 'Deleting branch…', (run, repo) => run(repo, name, force)),
   merge: async (name) => {
     if (await get().routeRehearsal('merge', name))
       return { ok: false, message: 'Action routed to Rehearse.' }
-    return runOp(set, get, `Merging ${name}…`, (api, repo) => api.merge(repo, name), {
+    return runOp(set, get, 'merge', `Merging ${name}…`, (run, repo) => run(repo, name), {
       reanalyze: true,
       conflictsOpenMerge: true
     })
@@ -1461,7 +1455,7 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   rebaseOnto: async (name) => {
     if (await get().routeRehearsal('rebase', name))
       return { ok: false, message: 'Action routed to Rehearse.' }
-    return runOp(set, get, `Rebasing onto ${name}…`, (api, repo) => api.rebase(repo, name), {
+    return runOp(set, get, 'rebase', `Rebasing onto ${name}…`, (run, repo) => run(repo, name), {
       reanalyze: true,
       conflictsOpenMerge: true
     })
@@ -1469,23 +1463,23 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   cherryPick: async (hash) => {
     if (await get().routeRehearsal('cherry-pick', hash))
       return { ok: false, message: 'Action routed to Rehearse.' }
-    return runOp(set, get, 'Cherry-picking…', (api, repo) => api.cherryPick(repo, hash), {
+    return runOp(set, get, 'cherryPick', 'Cherry-picking…', (run, repo) => run(repo, hash), {
       reanalyze: true,
       conflictsOpenMerge: true
     })
   },
   stashPush: (message, includeUntracked) =>
-    runOp(set, get, 'Stashing…', (api, repo) => api.stashPush(repo, message, includeUntracked)),
+    runOp(set, get, 'stashPush', 'Stashing…', (run, repo) => run(repo, message, includeUntracked)),
   stashPop: (index) =>
-    runOp(set, get, 'Applying stash…', (api, repo) => api.stashPop(repo, index), {
+    runOp(set, get, 'stashPop', 'Applying stash…', (run, repo) => run(repo, index), {
       conflictsOpenMerge: true
     }),
   stashApply: (index) =>
-    runOp(set, get, 'Applying stash…', (api, repo) => api.stashApply(repo, index), {
+    runOp(set, get, 'stashApply', 'Applying stash…', (run, repo) => run(repo, index), {
       conflictsOpenMerge: true
     }),
   stashDrop: (index) =>
-    runOp(set, get, 'Dropping stash…', (api, repo) => api.stashDrop(repo, index)),
+    runOp(set, get, 'stashDrop', 'Dropping stash…', (run, repo) => run(repo, index)),
 
   openMergeView: () => {
     const st = get().workingStatus
@@ -1495,19 +1489,21 @@ export const useStore = create<GitCityState>((set, get, api) => ({
   setMergeActive: (path) =>
     set((s) => (s.mergeView ? { mergeView: { ...s.mergeView, active: path } } : {})),
   resolveConflict: (path, text) =>
-    runOp(set, get, 'Marking resolved…', (api, repo) => api.conflictResolve(repo, path, text)),
+    runOp(set, get, 'conflictResolve', 'Marking resolved…', (run, repo) => run(repo, path, text)),
   resolveWhole: (path, side) =>
-    runOp(set, get, 'Marking resolved…', (api, repo) => api.conflictResolveWhole(repo, path, side)),
+    runOp(set, get, 'conflictResolveWhole', 'Marking resolved…', (run, repo) =>
+      run(repo, path, side)
+    ),
   abortOp: () => {
     const source = get().workingStatus?.opState ?? 'merge'
-    return runOp(set, get, 'Aborting…', (api, repo) => abortFor(api, source, repo), {
+    return runOp(set, get, abortFor(source), 'Aborting…', (run, repo) => run(repo), {
       reanalyze: true,
       closeMerge: true
     })
   },
   continueOp: () => {
     const source = get().workingStatus?.opState ?? 'merge'
-    return runOp(set, get, 'Continuing…', (api, repo) => continueFor(api, source, repo), {
+    return runOp(set, get, continueFor(source), 'Continuing…', (run, repo) => run(repo), {
       reanalyze: true,
       conflictsOpenMerge: true,
       closeMergeOnSuccess: true,
@@ -1519,17 +1515,19 @@ export const useStore = create<GitCityState>((set, get, api) => ({
 // ---------- helpers ----------
 
 /** Which abort an in-progress operation needs. */
-function abortFor(api: GitCityApi, source: RepoOpState, repo: string): Promise<OpResult> {
-  if (source === 'rebase') return api.rebaseAbort(repo)
-  if (source === 'cherry-pick') return api.cherryPickAbort(repo)
-  return api.mergeAbort(repo)
+function abortFor(source: RepoOpState): 'rebaseAbort' | 'cherryPickAbort' | 'mergeAbort' {
+  if (source === 'rebase') return 'rebaseAbort'
+  if (source === 'cherry-pick') return 'cherryPickAbort'
+  return 'mergeAbort'
 }
 
 /** ...and which continue. */
-function continueFor(api: GitCityApi, source: RepoOpState, repo: string): Promise<OpResult> {
-  if (source === 'rebase') return api.rebaseContinue(repo)
-  if (source === 'cherry-pick') return api.cherryPickContinue(repo)
-  return api.mergeContinue(repo)
+function continueFor(
+  source: RepoOpState
+): 'rebaseContinue' | 'cherryPickContinue' | 'mergeContinue' {
+  if (source === 'rebase') return 'rebaseContinue'
+  if (source === 'cherry-pick') return 'cherryPickContinue'
+  return 'mergeContinue'
 }
 
 /**
@@ -1564,6 +1562,107 @@ const ALL_VIEWS: readonly RepoView[] = [
 ]
 
 /**
+ * A bridge method that changes the repository and answers with an `OpResult`
+ * — what `runOp` runs. Derived from the bridge, so a new one is an `OpName`
+ * the moment it is declared, and `OP_VIEWS` below stops compiling until it
+ * has a decision.
+ */
+export type OpName = {
+  [K in keyof GitCityApi]-?: NonNullable<GitCityApi[K]> extends (
+    ...args: never[]
+  ) => Promise<infer R>
+    ? // exactly OpResult: a read whose answer merely has an `ok` field is not an op
+      [R] extends [OpResult]
+      ? [OpResult] extends [R]
+        ? K
+        : never
+      : never
+    : never
+}[keyof GitCityApi]
+
+/**
+ * Which views each op can leave stale, besides `status` (always reloaded).
+ *
+ * `'all'` is the default answer, and the answer for anything that runs hooks
+ * (commit, push, checkout, merge, rebase…) or rewrites the index and working
+ * tree wholesale: a hook can do anything, so only a full reload is honest
+ * there. The narrow entries are the frequent index ops and single-ref writes:
+ * staging a file reloads two views instead of six (#251).
+ *
+ * What each view reads: `branches` refs/heads, refs/remotes, upstream track and
+ * the current branch; `stashes` refs/stash's reflog; `tags` refs/tags;
+ * `submodules` `git submodule status` — index gitlinks vs. the checked-out
+ * commit, plus .gitmodules; `worktrees` `git worktree list`.
+ */
+export const OP_VIEWS: Record<OpName, readonly Exclude<RepoView, 'status'>[] | 'all'> = {
+  // `git add` / `restore --staged` / `git apply` touch only the index and the
+  // working tree. Submodules stay: staging a submodule path moves its gitlink,
+  // which flips `git submodule status`'s in-sync flag, and .gitmodules is a
+  // path like any other. No refs move and no hooks run.
+  stage: ['submodules'],
+  unstage: ['submodules'],
+  // `restore --worktree` (or deleting an untracked file). Submodules stay:
+  // with submodule.recurse set, restoring a submodule path checks out the
+  // index's commit inside it; restoring .gitmodules changes the list.
+  discard: ['submodules'],
+  // a hunk can be a gitlink change ("Subproject commit …"); otherwise as stage
+  applyHunk: ['submodules'],
+  applyLines: ['submodules'],
+  // `git add` of the resolved path (after `checkout --ours/--theirs`); a
+  // conflicted submodule is listed with its own 'U' state until then
+  conflictResolve: ['submodules'],
+  conflictResolveWhole: ['submodules'],
+  // Moves remote-tracking refs (and so ahead/behind) and auto-follows tags.
+  // Submodules stay: fetch recurses into them on demand, and a newly fetched
+  // tag there changes the describe text the view shows. No client hook runs
+  // on fetch; refs/stash and the worktree list are local.
+  fetch: ['branches', 'tags', 'submodules'],
+  // `git tag` / `git tag -d`: one ref under refs/tags, no hooks
+  createTag: ['tags'],
+  deleteTag: ['tags'],
+  // `git branch -d/-D`: one ref under refs/heads. git refuses a branch that is
+  // checked out in any worktree, so the worktree list cannot change.
+  deleteBranch: ['branches'],
+  // `git branch <name> <ref>`: creates one ref, does not switch to it
+  recoverToBranch: ['branches'],
+  // `git stash drop`: rewrites refs/stash's reflog only (the count is in status)
+  stashDrop: ['stashes'],
+
+  commit: 'all', // hooks (pre-commit, commit-msg, post-commit) can do anything
+  push: 'all', // pre-push hook
+  pull: 'all',
+  switchBranch: 'all',
+  createBranch: 'all', // may switch to it
+  checkoutPr: 'all',
+  createPr: 'all', // gh may push the branch first
+  merge: 'all',
+  mergeAbort: 'all',
+  mergeContinue: 'all',
+  rebase: 'all',
+  rebaseAbort: 'all',
+  rebaseContinue: 'all',
+  rebaseInteractive: 'all',
+  cherryPick: 'all',
+  cherryPickAbort: 'all',
+  cherryPickContinue: 'all',
+  resetTo: 'all',
+  stashPush: 'all', // resets index and working tree, gitlinks included
+  stashPop: 'all',
+  stashApply: 'all',
+  updateSubmodules: 'all',
+  addWorktree: 'all',
+  removeWorktree: 'all',
+  rehearsalStop: 'all' // not run through runOp today
+}
+
+/** The views `runOp` reloads after `op`: status, then the op's entry. */
+export function viewsAfter(op: OpName): readonly RepoView[] {
+  // `?? 'all'`: the type rules out a missing entry, but a safe default costs nothing
+  const views = OP_VIEWS[op] ?? 'all'
+  return views === 'all' ? ALL_VIEWS : ['status', ...views]
+}
+
+/**
  * Reload the given views (all of them by default).
  *
  * `status` goes first and is awaited on its own, because what comes after
@@ -1583,10 +1682,12 @@ async function resync(
   get: () => GitCityState,
   views: readonly RepoView[] = ALL_VIEWS
 ): Promise<void> {
+  // read before the status await: asked afterwards, a resync for the
+  // repository just left reloaded every view of the one just opened (#229)
+  const { repoPath } = get()
   if (views.includes('status')) await get().refreshStatus()
   const api = bridge()
-  const { repoPath } = get()
-  if (!api || !repoPath) return
+  if (!api || !repoPath || get().repoPath !== repoPath) return
   await Promise.all(
     views
       .filter((v): v is keyof typeof REPO_VIEWS => v !== 'status')
@@ -1618,34 +1719,48 @@ interface RunOpts {
 /**
  * Shared plumbing for every mutating op: guard, spinner, error surfacing, resync.
  *
+ * `op` names the bridge method, and `fn` is handed that method (bound) rather
+ * than the whole bridge, so the name that decides what is reloaded
+ * (`viewsAfter`) cannot drift from the call that ran (#251).
+ *
  * Returns the `OpResult` it already had. Callers that need to know whether the
  * op worked ask the result — before this they compared `opError` before and
  * after, which is a state field standing in for a return value, and two of
  * them then had to `dismissError()` the thing they had just read (#107).
  */
-async function runOp(
+async function runOp<K extends OpName>(
   set: (partial: Partial<GitCityState>) => void,
   get: () => GitCityState,
+  op: K,
   label: string,
-  fn: (api: GitCityApi, repoPath: string) => Promise<OpResult>,
+  fn: (call: GitCityApi[K], repoPath: string) => Promise<OpResult>,
   opts: RunOpts = {}
 ): Promise<OpResult> {
   const api = bridge()
   const { repoPath } = get()
   if (!api || !repoPath) return NOT_RUN
+  // Another repository may be opened while the op runs (a slow push). What the
+  // op leaves behind belongs to the one it ran in, so from then on it writes
+  // nothing — except a failure, reported under that repository's name (#229).
+  const stillHere = (): boolean => get().repoPath === repoPath
   set({ opInProgress: { label, cancellable: opts.cancellable === true }, opError: null })
   let result: OpResult
   try {
-    result = await fn(api, repoPath)
+    const method = api[op] as unknown as (...args: unknown[]) => Promise<OpResult>
+    result = await fn(method.bind(api) as unknown as GitCityApi[K], repoPath)
   } catch (err) {
     const failure: OpResult = { ok: false, message: cleanError(err) }
-    set({ opInProgress: null, opError: { message: failure.message ?? '', code: failure.code } })
+    if (stillHere())
+      set({ opInProgress: null, opError: { message: failure.message ?? '', code: failure.code } })
+    else reportElsewhere(set, repoPath, failure)
     return failure
   }
+  if (!stillHere()) return reportElsewhere(set, repoPath, result)
   set({ opInProgress: null })
 
   await get().checkRehearsalRecovery()
-  await resync(set, get)
+  await resync(set, get, viewsAfter(op))
+  if (!stillHere()) return reportElsewhere(set, repoPath, result)
   // even a failed op may have half-applied, so bump either way
   bumpWorktreeRevision(set, get)
 
@@ -1668,6 +1783,37 @@ async function runOp(
   if (opts.closeMerge || opts.closeMergeOnSuccess) set({ mergeView: null })
   if (opts.effect) triggerEffect(set, get, opts.effect)
   if (opts.reanalyze) await get().refreshAnalysis()
+  return result
+}
+
+/**
+ * The op's outcome, once the repository it ran in is no longer open.
+ *
+ * Success has nothing left to do here. A failure is still said — a push that
+ * failed silently reads as a push that worked — but under the repository's
+ * folder name, since the toast now sits over another one (or the welcome
+ * screen). A conflict is said too: the merge view that would have handled it
+ * belongs to the repository that is gone. Returns the result unchanged.
+ */
+function reportElsewhere(
+  set: (partial: Partial<GitCityState>) => void,
+  repoPath: string,
+  result: OpResult
+): OpResult {
+  if (!result.ok) {
+    const name =
+      repoPath
+        .replace(/[\\/]+$/, '')
+        .split(/[\\/]/)
+        .pop() || repoPath
+    set({
+      opError: {
+        message: `In ${name}: ${opMessage(result)}`,
+        code: result.code,
+        gitOutput: result.gitOutput
+      }
+    })
+  }
   return result
 }
 

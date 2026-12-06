@@ -5,16 +5,13 @@ line count**, and a **district is a folder**. Colour is the free variable, and
 Git City has six encodings for it. Switch with the picker in the top bar; the
 legend in the bottom-right always describes the one in use.
 
-The same six apply to the farm, where a field is a file and the crop's growth
-stands in for the line count.
-
 ## Frozen review markers
 
 When a rehearsal review opens its optional city context, the scene keeps the
 active colour encoding for repository files and adds a change marker legend:
 **Added**, **Modified**, **Deleted**, **Renamed**, and **Type changed**. Marker
 selection is linked to the retained file review. A same-size change is still
-marked as **Modified** even when its building or field has the same height;
+marked as **Modified** even when its building has the same height;
 added and deleted files retain their explicit absent endpoint in the text views.
 
 ## Language — the default

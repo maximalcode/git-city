@@ -61,10 +61,11 @@ export default function CameraRig({
   const restoredView = useRef(false)
 
   // Create once. dispose() detaches the DOM listeners, so it must run ONLY on
-  // unmount — never when worldSize or cacheKey changes (a view-mode switch
-  // changes both). If it ran on every switch the memoized controls would be
-  // disposed and never reconnected, leaving the camera dead. Size/angle limits
-  // and camera cache state live in separate effects below.
+  // unmount — never when worldSize or cacheKey changes (a scene size change
+  // changes the first, when a repository gains files). If it ran on every
+  // switch the memoized controls would be disposed and never reconnected,
+  // leaving the camera dead. Size/angle limits and camera cache state live in
+  // separate effects below.
   useEffect(() => {
     controls.enableDamping = true
     controls.dampingFactor = 0.08
@@ -77,7 +78,7 @@ export default function CameraRig({
     return () => {
       controls.removeEventListener('start', stopAuto)
       controls.dispose()
-      // DEV probe: a view-mode switch must NOT reach here (see e2e). If this
+      // DEV probe: a scene size change must NOT reach here (see e2e). If this
       // increments on a switch, the controls were torn down and the camera dies.
       if (import.meta.env.DEV) {
         const w = window as unknown as { __gitCityRigDisposes?: number }
@@ -87,8 +88,8 @@ export default function CameraRig({
   }, [camera, controls])
 
   // Save and restore the active scene's view independently of the controls'
-  // DOM-listener lifetime. The key changes when City/Farm changes, but the
-  // same MapControls instance must remain connected through that transition.
+  // DOM-listener lifetime. The key changes when the repository changes, but
+  // the same MapControls instance must remain connected through that transition.
   useEffect(() => {
     const cached = cacheKey ? cameraViews.get(cacheKey) : undefined
     if (cached) {
@@ -126,7 +127,7 @@ export default function CameraRig({
   }, [controls, worldSize, maxPolarAngle])
 
   // DEV only: expose the camera so the preview/e2e can assert it still responds
-  // to input after a view-mode switch (the regression this rig guards against).
+  // to input after a scene size change (the regression this rig guards against).
   useEffect(() => {
     if (import.meta.env.DEV) {
       const w = window as unknown as {

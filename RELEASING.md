@@ -40,9 +40,12 @@ never create the Release themselves, so the platforms cannot race each other for
 
 The same workflow also runs on every pull request, without publishing. There the build jobs skip
 the typecheck, lint and unit tests that `ci` and `ci-windows` already ran, and still build,
-package and smoke-test every installer. The Apple Silicon job still runs the unit suite with the
-real Rehearse tool plus the Electron acceptance run, which also covers the unit suite on macOS. A
-tag build or a dry run always runs every check, so a release never depends on an earlier run.
+package and smoke-test every installer. `ci` runs the unit suite with the pinned linux-x64
+Rehearse tool (and the v1.3.0 predecessor), so the rehearsal tests are part of the required
+check. The Apple Silicon job still runs the unit suite with the darwin-arm64 tool plus the
+Electron acceptance run: it is the only unit run against the macOS build of the tool and a macOS
+filesystem, and it also covers the plain unit suite on macOS. A tag build or a dry run always runs
+every check, so a release never depends on an earlier run.
 
 You get five files:
 

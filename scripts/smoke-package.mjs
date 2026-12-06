@@ -110,6 +110,13 @@ try {
         `Rehearsal cache ${toolCachePath} must be outside Electron sessionData ${sessionDataPath}`
       )
       page = await app.firstWindow()
+      // firstWindow() can still be the initial about:blank that the app's own
+      // document is about to replace; wait for the bridge (see e2e/electron-window.ts)
+      await page.waitForFunction(
+        () => location.protocol !== 'about:' && typeof window.gitCity === 'object',
+        undefined,
+        { timeout: 90_000 }
+      )
       await writeDiagnostics(join(diagnosticsDir, 'diagnostics-install.json'), {
         main: mainDiagnosticsInstall,
         graceMs: diagnosticsGraceMs

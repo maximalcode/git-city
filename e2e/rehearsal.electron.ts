@@ -1,5 +1,6 @@
 import { expandRehearsal } from './rehearsal-ui'
 import { test, expect, _electron as electron } from '@playwright/test'
+import { appWindow } from './electron-window'
 import { execFileSync } from 'child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -49,7 +50,7 @@ test('real Electron merge preview preserves the original and supports keyboard k
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, root)
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.getByRole('button', { name: 'Open a local repository…' }).click()
     await page.getByRole('button', { name: 'Got it', exact: true }).click()
     const entry = page.getByRole('button', { name: 'Rehearse panel' })

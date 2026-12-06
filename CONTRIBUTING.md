@@ -15,12 +15,17 @@ something to pick up.
 
 ## Setup
 
-You need **Node 22+** and **git on your PATH** (the app shells out to git).
+You need **Node 22.12+** and **git on your PATH** (the app shells out to git).
 
 ```bash
 npm ci
 npm run dev        # launch the Electron app with hot reload
 ```
+
+`npm ci` does not download the Electron binary any more (Electron 42 dropped its
+`postinstall` step). The first command that starts Electron — `npm run dev`, the
+Playwright suites — fetches it into `node_modules/electron/dist`, so that first
+run needs network access. `npx install-electron --no` fetches it up front.
 
 For quick visual work on the 3D scene there is a browser-only preview with a
 synthetic repo — no Electron, no git needed:

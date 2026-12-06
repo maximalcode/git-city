@@ -1,5 +1,6 @@
 import { expandRehearsal } from './rehearsal-ui'
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test'
+import { appWindow } from './electron-window'
 import { execFileSync } from 'child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
@@ -44,7 +45,7 @@ test('nonmodal rehearsal panel keeps the city usable and explains retained state
     await app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, repo)
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setContentSize(900, 680)
     )

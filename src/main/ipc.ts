@@ -25,7 +25,7 @@ import {
 import { applyRehearsal, inspectRecovery, recoverRehearsal } from './rehearsalRecovery'
 import { withRepositoryWrite } from './repositoryQueue'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { basename } from 'path'
+import { basename, dirname } from 'path'
 import { getRehearsalMode } from './rehearsalModeIpc'
 import { rehearsalAvailability, rehearse, rehearseMerge, rehearsalShow } from './rehearsal'
 import type {
@@ -167,13 +167,20 @@ export function registerIpc(): void {
 
   ipcMain.handle('git-city:check-git', () => checkGitInstalled())
 
+  // Since Electron 43 a dialog without defaultPath opens in Downloads every
+  // time instead of where the OS last left it, so remember the folder the
+  // previous pick was in for the rest of this session (#253).
+  let lastFolderParent: string | undefined
   ipcMain.handle('git-city:select-folder', async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     const result = await dialog.showOpenDialog(win!, {
       title: 'Open a git repository',
+      defaultPath: lastFolderParent,
       properties: ['openDirectory']
     })
-    return result.canceled ? null : result.filePaths[0]
+    if (result.canceled || !result.filePaths[0]) return null
+    lastFolderParent = dirname(result.filePaths[0])
+    return result.filePaths[0]
   })
 
   // The one analysis channel: incremental splice versus full replay is decided

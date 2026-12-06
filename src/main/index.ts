@@ -5,16 +5,6 @@ import { requireBundledRehearsal, resolveRehearsalTool } from './rehearsalBundle
 import { registerIpc } from './ipc'
 import { isAppUrl, isExternalWebUrl } from './appUrl'
 
-// experiment #253: temporary Chromium switches and scene toggle for the Windows
-// CI slowdown investigation. Reverted before the PR leaves draft.
-const experiment253 = (process.env['GIT_CITY_EXPERIMENT_253'] ?? '').split(',').filter(Boolean)
-for (const flag of experiment253) {
-  if (flag === 'noscene') continue
-  const [name, value] = flag.split('=')
-  if (value === undefined) app.commandLine.appendSwitch(name)
-  else app.commandLine.appendSwitch(name, value)
-}
-
 function createWindow(): void {
   const devUrl =
     !app.isPackaged && process.env['ELECTRON_RENDERER_URL']
@@ -69,10 +59,7 @@ function createWindow(): void {
   if (devUrl) {
     void win.loadURL(devUrl)
   } else {
-    void win.loadFile(
-      indexFile,
-      experiment253.includes('noscene') ? { query: { exp253: 'noscene' } } : undefined
-    )
+    void win.loadFile(indexFile)
   }
 }
 

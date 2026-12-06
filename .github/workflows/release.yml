@@ -34,6 +34,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: windows-latest
+            platform: win32
+            arch: x64
+            build: win
+            targets: nsis
+            executable: dist/win-unpacked/GitCity.exe
+            artifact: dist/*-setup.exe
           - os: macos-latest
             platform: darwin
             arch: arm64
@@ -41,6 +48,22 @@ jobs:
             targets: dmg
             executable: dist/mac-arm64/Git City.app/Contents/MacOS/Git City
             artifact: dist/*.dmg
+          - os: macos-15-intel
+            platform: darwin
+            arch: x64
+            build: mac
+            targets: dmg
+            executable: dist/mac/Git City.app/Contents/MacOS/Git City
+            artifact: dist/*.dmg
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+            build: linux
+            targets: AppImage deb
+            executable: dist/linux-unpacked/git-city
+            artifact: |
+              dist/*.AppImage
+              dist/*.deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -97,7 +120,8 @@ jobs:
           GIT_CITY_REHEARSE_BIN: ${{ github.workspace }}/build/rehearse/darwin-arm64/git-rehearse
           GIT_CITY_REHEARSE_V130_BIN: ${{ github.workspace }}/build/predecessor/build/rehearse/darwin-arm64/git-rehearse
         run: |
-          npx playwright test -c playwright.rehearsal.config.ts e2e/rehearsal-undo.electron.ts --repeat-each 20
+          npm test
+          npx playwright test -c playwright.rehearsal.config.ts
       - name: Preserve Electron failure evidence
         if: failure() && matrix.platform == 'darwin' && matrix.arch == 'arm64'
         uses: actions/upload-artifact@v4

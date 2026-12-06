@@ -15,6 +15,7 @@ import { foliageGeometry, trunkGeometry } from './treeShapes'
 import { createFoliageMaterial } from './foliageMaterial'
 import { useStore } from '../store'
 import { getTheme } from './themes'
+import { useSoftwareRendering } from './renderMode'
 
 /**
  * Street furniture that makes the city feel inhabited: lamp posts and leafy
@@ -63,7 +64,11 @@ function pseudo(i: number): number {
 
 export default function StreetLife({ model }: { model: CityModel }): React.JSX.Element | null {
   const theme = getTheme(useStore((s) => s.themeId))
+  // software WebGL (#268) draws on demand: ambient wind would only twitch on
+  // redraws, so it holds still there like it does under "Reduce motion"
   const reduceMotion = useStore((s) => s.reduceMotion)
+  const software = useSoftwareRendering()
+  const stillCanopies = reduceMotion || software
   const graph = model.roadGraph
   const size = model.citySize
 
@@ -149,10 +154,10 @@ export default function StreetLife({ model }: { model: CityModel }): React.JSX.E
   useEffect(() => () => foliageMaterial.dispose(), [foliageMaterial])
   useEffect(() => {
     // "Reduce motion" holds the canopies still
-    wind.strength.value = reduceMotion ? 0 : 0.09
-  }, [wind, reduceMotion])
+    wind.strength.value = stillCanopies ? 0 : 0.09
+  }, [wind, stillCanopies])
   useFrame((state) => {
-    if (!reduceMotion) wind.time.value = state.clock.elapsedTime
+    if (!stillCanopies) wind.time.value = state.clock.elapsedTime
   })
 
   useLayoutEffect(() => {

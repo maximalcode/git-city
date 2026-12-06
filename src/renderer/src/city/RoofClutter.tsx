@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import {
   BoxGeometry,
   Color,
@@ -151,6 +151,7 @@ function ClutterLayer({
   const meshRef = useRef<InstancedMesh>(null!)
   const geometry = geometryFor(kind)
   const base = useMemo(() => new Color(KIND_COLOR[kind]), [kind])
+  const invalidate = useThree((s) => s.invalidate)
 
   // mirror the buildings' height lerp so gear rides the roof up; a rebuilt
   // layer starts from where its gear stands, not from the ground (#209)
@@ -175,12 +176,15 @@ function ClutterLayer({
   }, [memory, kind, items, anim])
   useEffect(() => {
     anim.settled = false
-  }, [targets, anim])
+    invalidate()
+  }, [targets, anim, invalidate])
 
   useFrame((_, dt) => {
     if (anim.settled) return
     const mesh = meshRef.current
     if (!mesh) return
+    // rides the buildings' tween: keep a demand loop drawing until it settles
+    invalidate()
     const k = 1 - Math.exp(-Math.min(dt, 0.1) * lerpSpeed)
     let maxDelta = 0
     for (let i = 0; i < items.length; i++) {

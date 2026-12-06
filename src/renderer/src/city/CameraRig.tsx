@@ -4,6 +4,7 @@ import { Vector3 } from 'three'
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js'
 import { useStore } from '../store'
 import { cameraHeading } from '../lib/cameraHeading'
+import { useSoftwareRendering } from './renderMode'
 
 const UP = new Vector3(0, 1, 0)
 const offsetScratch = new Vector3() // reused every frame during the intro orbit
@@ -30,6 +31,11 @@ const cameraViews = new Map<string, CameraView>()
  * Adds two cinematic touches, both hand-rolled (no tween lib):
  *  - a slow intro orbit when a scene first loads, cancelled on any interaction
  *  - a smooth fly-to that frames the selected object
+ *
+ * Under `frameloop="demand"` (software WebGL, #268) nothing moves the camera
+ * unless a frame is asked for, so the rig asks: on every controls change (input
+ * and damping), on every fly-to step until it settles, and after a jump. The
+ * intro orbit is ambient motion with no end, so it does not run there.
  */
 export default function CameraRig({
   worldSize,
@@ -52,11 +58,13 @@ export default function CameraRig({
   const liveSelected = useStore((s) => s.selected)
   const selected = selectedPath === undefined ? liveSelected : selectedPath
   const reduceMotion = useStore((s) => s.reduceMotion)
+  const software = useSoftwareRendering()
+  const invalidate = useThree((s) => s.invalidate)
 
   const controls = useMemo(() => new MapControls(camera, gl.domElement), [camera, gl])
 
   // "Reduce motion" skips the cinematic intro orbit entirely
-  const intro = useRef(!reduceMotion)
+  const intro = useRef(!reduceMotion && !software)
   const tween = useRef<{ target: Vector3; pos: Vector3 } | null>(null)
   const restoredView = useRef(false)
 
@@ -74,9 +82,14 @@ export default function CameraRig({
       intro.current = false
       tween.current = null
     }
+    // Input and damping both report through 'change'; a demand frameloop
+    // needs it to draw them (a no-op when the loop runs every frame anyway).
+    const redraw = (): void => invalidate()
     controls.addEventListener('start', stopAuto)
+    controls.addEventListener('change', redraw)
     return () => {
       controls.removeEventListener('start', stopAuto)
+      controls.removeEventListener('change', redraw)
       controls.dispose()
       // DEV probe: a scene size change must NOT reach here (see e2e). If this
       // increments on a switch, the controls were torn down and the camera dies.
@@ -85,7 +98,7 @@ export default function CameraRig({
         w.__gitCityRigDisposes = (w.__gitCityRigDisposes ?? 0) + 1
       }
     }
-  }, [camera, controls])
+  }, [camera, controls, invalidate])
 
   // Save and restore the active scene's view independently of the controls'
   // DOM-listener lifetime. The key changes when the repository changes, but
@@ -97,6 +110,7 @@ export default function CameraRig({
       controls.target.copy(cached.target)
       intro.current = false
       restoredView.current = true
+      invalidate()
     } else {
       controls.target.set(0, 0, 0)
     }
@@ -108,15 +122,17 @@ export default function CameraRig({
         })
       }
     }
-  }, [cacheKey, camera, controls])
+  }, [cacheKey, camera, controls, invalidate])
 
   // Someone reacting to the motion they can see, by ticking "Reduce motion",
   // was watching the camera keep orbiting: the flag was only read when the rig
   // was created, and the orbit has no time limit, so it did not stop on its
   // own either. The setting looked broken until the next repo open (#30).
+  // The same goes for software WebGL, which is only known once the context
+  // exists — after this rig may already have started the orbit.
   useEffect(() => {
-    if (reduceMotion) intro.current = false
-  }, [reduceMotion])
+    if (reduceMotion || software) intro.current = false
+  }, [reduceMotion, software])
 
   // Update limits that depend on the active world size / mode without tearing
   // the controls down.
@@ -124,7 +140,8 @@ export default function CameraRig({
     controls.maxPolarAngle = maxPolarAngle
     controls.maxDistance = worldSize * 4
     controls.update()
-  }, [controls, worldSize, maxPolarAngle])
+    invalidate()
+  }, [controls, worldSize, maxPolarAngle, invalidate])
 
   // DEV only: expose the camera so the preview/e2e can assert it still responds
   // to input after a scene size change (the regression this rig guards against).
@@ -174,11 +191,13 @@ export default function CameraRig({
       controls.target.copy(center)
       camera.position.copy(center).addScaledVector(dir, dist)
       tween.current = null
+      invalidate()
       return
     }
     intro.current = false
     tween.current = { target: center, pos: new Vector3().copy(center).addScaledVector(dir, dist) }
-  }, [selected, resolveFocus, worldSize, focusDistance, camera, controls, reduceMotion])
+    invalidate()
+  }, [selected, resolveFocus, worldSize, focusDistance, camera, controls, reduceMotion, invalidate])
 
   useFrame((_, dt) => {
     if (intro.current) {
@@ -197,6 +216,8 @@ export default function CameraRig({
         tween.current = null
       }
     }
+    // keep a demand loop running until the orbit stops or the fly-to settles
+    if (intro.current || tween.current) invalidate()
     controls.update()
 
     // publish the view target + horizontal look direction for the minimap/compass

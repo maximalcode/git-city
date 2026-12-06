@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { Mesh, MeshBasicMaterial } from 'three'
 import { useStore, type EffectKind } from '../store'
 
@@ -7,14 +7,24 @@ import { useStore, type EffectKind } from '../store'
  * Transient, playful feedback for git operations. Each effect runs once per
  * store `effect.nonce` bump and unmounts when its clock runs out. All use
  * meshBasicMaterial toneMapped={false} so the existing Bloom pass makes them glow.
+ *
+ * They are user feedback with an end, so on a demand frameloop (software WebGL,
+ * #268) each keeps asking for frames until its clock runs out.
  */
 export default function Effects({ citySize }: { citySize: number }): React.JSX.Element | null {
   const effect = useStore((s) => s.effect)
   const [active, setActive] = useState<{ kind: EffectKind; nonce: number } | null>(null)
+  const invalidate = useThree((s) => s.invalidate)
 
   useEffect(() => {
     if (effect) setActive(effect)
   }, [effect])
+
+  // Draw the start, and the frame after an effect unmounts: a finished beam's
+  // packet is still opaque on its last frame.
+  useEffect(() => {
+    invalidate()
+  }, [active, invalidate])
 
   if (!active) return null
 
@@ -51,8 +61,11 @@ function SettleRing({
   const ref = useRef<Mesh>(null!)
   const start = useRef<number | null>(null)
 
+  const invalidate = useThree((s) => s.invalidate)
+
   useFrame((state) => {
     if (start.current === null) start.current = state.clock.elapsedTime
+    invalidate()
     const t = (state.clock.elapsedTime - start.current) * 1000
     const k = Math.min(t / SETTLE_MS, 1)
     const mesh = ref.current
@@ -91,8 +104,11 @@ function RewindRing({
   const ref = useRef<Mesh>(null!)
   const start = useRef<number | null>(null)
 
+  const invalidate = useThree((s) => s.invalidate)
+
   useFrame((state) => {
     if (start.current === null) start.current = state.clock.elapsedTime
+    invalidate()
     const t = (state.clock.elapsedTime - start.current) * 1000
     const k = Math.min(t / REWIND_MS, 1)
     const mesh = ref.current
@@ -138,8 +154,11 @@ function Beam({
   const start = useRef<number | null>(null)
   const top = citySize * 0.9
 
+  const invalidate = useThree((s) => s.invalidate)
+
   useFrame((state) => {
     if (start.current === null) start.current = state.clock.elapsedTime
+    invalidate()
     const t = (state.clock.elapsedTime - start.current) * 1000
     const k = Math.min(t / BEAM_MS, 1)
     const y = direction === 'up' ? k * top : (1 - k) * top

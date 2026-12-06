@@ -3,6 +3,8 @@ import { setRehearsalSceneHost } from '../panels/RehearsalCityComparison'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import SceneEffects from './SceneEffects'
+import DemandRedraw from './DemandRedraw'
+import { detectRenderMode, useRenderMode } from './renderMode'
 import CameraRig from './CameraRig'
 import SceneBoundary from '../lib/SceneBoundary'
 import { useStore } from '../store'
@@ -49,6 +51,10 @@ export default function SceneView(): React.JSX.Element {
   const playing = useStore((s) => s.playing)
   const viewMode = useStore((s) => s.viewMode)
   const showHotspots = useStore((s) => s.showHotspots)
+  // Software WebGL (#268): draw on demand, no shadows, no post-processing.
+  // Unknown until the first context answers; until then, today's hardware path.
+  const renderMode = useRenderMode()
+  const software = renderMode === 'software'
 
   // A lost/hung WebGL context (driver reset, GPU pressure after many scene
   // rebuilds) freezes the canvas silently — a React error boundary can't catch
@@ -58,7 +64,9 @@ export default function SceneView(): React.JSX.Element {
   const [canvasKey, setCanvasKey] = useState(0)
   // the live drawing surface, handed to the time-lapse exporter for captureStream
   const canvasElRef = useRef<HTMLCanvasElement | null>(null)
-  const onCanvasCreated = useCallback(({ gl }: { gl: { domElement: HTMLCanvasElement } }) => {
+  const onCanvasCreated = useCallback((state: Parameters<typeof detectRenderMode>[0]) => {
+    const { gl } = state
+    detectRenderMode(state)
     canvasElRef.current = gl.domElement
     gl.domElement.addEventListener(
       'webglcontextlost',
@@ -144,13 +152,14 @@ export default function SceneView(): React.JSX.Element {
   }
 
   return (
-    <div className="city-root">
+    <div className="city-root" data-render-mode={renderMode ?? undefined}>
       <div id="rehearsal-scene" ref={setRehearsalSceneHost} />
       {!comparingRehearsal && (
         <SceneBoundary>
           <Canvas
             key={canvasKey}
-            shadows
+            shadows={!software}
+            frameloop={software ? 'demand' : 'always'}
             dpr={[1, 1.75]}
             camera={{
               position: [
@@ -181,7 +190,7 @@ export default function SceneView(): React.JSX.Element {
             set. Rebuilding that chain in place freezes the render loop, so key the
             composer on the exact combination that alters its children — the change
             becomes a clean remount instead of an in-place mutation. */}
-            <SceneEffects theme={theme} useAO={useAO} size={size} />
+            {software ? <DemandRedraw /> : <SceneEffects theme={theme} useAO={useAO} size={size} />}
           </Canvas>
         </SceneBoundary>
       )}

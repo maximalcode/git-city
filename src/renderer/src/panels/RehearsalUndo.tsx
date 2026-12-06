@@ -46,6 +46,7 @@ export default function RehearsalUndo({
   const outcome = useRef<HTMLParagraphElement>(null)
   const mounted = useRef(true)
   const wasConfirming = useRef(false)
+  const lastFocus = useRef<HTMLElement | null>(null)
   const {
     data: status,
     loading,
@@ -85,6 +86,15 @@ export default function RehearsalUndo({
     wasConfirming.current = !!confirmation
   }, [confirmation])
   useEffect(() => {
+    // Undo this Apply disappears when availability changes and turns disabled
+    // while it is re-read. If it held focus, the browser drops focus to the
+    // document; put it back on Cancel Undo so Escape still lands here.
+    const last = lastFocus.current
+    if (!confirmation || !last || (last.isConnected && !last.matches(':disabled'))) return
+    const active = document.activeElement
+    if (!active || active === document.body) cancel.current?.focus()
+  }, [confirmation, changed, verdict, busy, blocked])
+  useEffect(() => {
     if (message && section.current?.contains(document.activeElement)) outcome.current?.focus()
   }, [message])
   const dismiss = (): void => {
@@ -110,6 +120,12 @@ export default function RehearsalUndo({
         ref={section}
         tabIndex={-1}
         aria-label="Undo Apply"
+        onFocus={(event) => {
+          lastFocus.current = event.target
+        }}
+        onBlur={(event) => {
+          if (!section.current?.contains(event.relatedTarget)) lastFocus.current = null
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && undoSectionOwnsEscape(state)) {
             event.preventDefault()

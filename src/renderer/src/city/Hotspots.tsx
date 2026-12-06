@@ -14,6 +14,7 @@ import {
   TorusGeometry
 } from 'three'
 import type { RehearsalReviewChange } from '../../../shared/types'
+import { useSoftwareRendering } from './renderMode'
 
 type HotspotsProps = {
   anchors?: [number, number, number][]
@@ -110,6 +111,8 @@ function ReviewBeaconBatch({
   )
   const dummy = useMemo(() => new Object3D(), [])
   const ringDummy = useMemo(() => new Object3D(), [])
+  // software WebGL (#268): no frame is asked for the bobbing, so hold a fixed pose
+  const software = useSoftwareRendering()
 
   useEffect(
     () => () => {
@@ -126,7 +129,7 @@ function ReviewBeaconBatch({
     const ringMesh = ring.current
     if (!beaconMesh || !ringMesh) return
     markers.forEach((marker, index) => {
-      const t = state.clock.elapsedTime + index * 0.7
+      const t = (software ? 0 : state.clock.elapsedTime) + index * 0.7
       const [x, y, z] = marker.position
       dummy.position.set(x, y + 2.2 + Math.sin(t * 2) * 0.5, z)
       dummy.rotation.set(Math.PI, 0, 0)
@@ -185,9 +188,11 @@ function Beacon({
   const cone = useRef<Group>(null)
   const ring = useRef<Mesh>(null)
   const ringMat = useRef<MeshBasicMaterial>(null)
+  // software WebGL (#268): no frame is asked for the bobbing, so hold a fixed pose
+  const software = useSoftwareRendering()
 
   useFrame((state) => {
-    const t = state.clock.elapsedTime + phase
+    const t = (software ? 0 : state.clock.elapsedTime) + phase
     if (cone.current) cone.current.position.y = 2.2 + Math.sin(t * 2) * 0.5
     // ring expands + fades on a ~1.6s loop
     const p = (t % 1.6) / 1.6

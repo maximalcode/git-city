@@ -1,10 +1,24 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect, _electron as electron, type Page } from '@playwright/test'
 import { appWindow } from './electron-window'
 import { execFileSync } from 'child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { discardFixtureRehearsals } from './rehearsal-fixture-cleanup'
+
+/**
+ * Wait until the opened repository's scene can take keys, then put away the
+ * first-run guide. The panel hotkeys, and the Escape that closes the guide,
+ * are bound by the scene's HUD, which mounts with `.city-root`. The Rehearse
+ * mode control is root-level and shows its value earlier, so keys sent as
+ * soon as it did could arrive before the HUD and be lost: the guide stayed up
+ * and `b` never opened Branches (#271). Escape is harmless with no guide.
+ */
+async function settleCity(page: Page): Promise<void> {
+  await expect(page.locator('.city-root')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Got it', exact: true })).toHaveCount(0)
+}
 
 for (const entry of ['merge', 'rebase', 'graph', 'detail', 'interactive'] as const) {
   test(`Automatic routes the existing ${entry} entry to a retained preview`, async () => {
@@ -46,7 +60,7 @@ for (const entry of ['merge', 'rebase', 'graph', 'detail', 'interactive'] as con
       const page = await appWindow(app)
       await page.getByRole('button', { name: 'Open a local repository…' }).click()
       await expect(page.getByRole('combobox', { name: /Rehearse mode/ })).toHaveValue('automatic')
-      await page.keyboard.press('Escape')
+      await settleCity(page)
       if (entry === 'merge' || entry === 'rebase' || entry === 'interactive') {
         await page.keyboard.press('b')
         if (entry === 'interactive') {
@@ -146,7 +160,7 @@ test('known repository choice, linked-worktree restart, missing tool and explici
     await page.keyboard.press('Enter')
     await expect(chooser).not.toBeVisible()
     await expect(page.getByRole('combobox', { name: /Rehearse mode/ })).toHaveValue('ask')
-    await page.keyboard.press('Escape')
+    await settleCity(page)
     await page.keyboard.press('b')
     await expect(
       page.getByRole('button', { name: 'Rehearse rebase', exact: true }).first()
@@ -168,7 +182,7 @@ test('known repository choice, linked-worktree restart, missing tool and explici
     await page.getByRole('button', { name: 'Open a local repository…' }).click()
     await expect(page.getByRole('combobox', { name: /Rehearse mode/ })).toHaveValue('automatic')
     await expect(page.getByRole('dialog', { name: 'Choose a Rehearse mode' })).not.toBeVisible()
-    await page.keyboard.press('Escape')
+    await settleCity(page)
     await page.keyboard.press('b')
     await page
       .locator('.branch-row')
@@ -255,7 +269,7 @@ test('production renderer prompts known repositories and routes Automatic withou
     await page.getByRole('button', { name: 'Automatic', exact: true }).click()
     await expect(page.getByRole('combobox', { name: /Rehearse mode/ })).toHaveValue('automatic')
     await expect(page.getByRole('button', { name: 'Rehearse panel' })).toBeVisible()
-    await page.keyboard.press('Escape')
+    await settleCity(page)
     await page.keyboard.press('b')
     await page.getByRole('button', { name: 'Merge', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Merge preview completed' })).toBeVisible()
